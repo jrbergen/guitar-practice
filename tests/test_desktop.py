@@ -43,13 +43,14 @@ def test_keyboard_note_round_and_stats_persist(application, window):
     widget.show_page(1)
     page = widget.pages[1]
     page.stage.setCurrentText("Open strings")
+    page.octave.setChecked(True)
     page.size.setValue(1)
     page.order.setCurrentText("Sequential")
     page.start_round()
     application.processEvents()
     assert page.current.source == Position(6, 0)
     page.text.setFocus()
-    QTest.keyClicks(page.text, "E")
+    QTest.keyClicks(page.text, "E2")
     QTest.keyClick(page.text, Qt.Key.Key_Return)
     application.processEvents()
     assert page.revealed and page.checked
@@ -62,6 +63,27 @@ def test_keyboard_note_round_and_stats_persist(application, window):
     statistics = widget.pages[6]
     assert Position(6, 0) in statistics.history
     assert "100% correct" in statistics.inspect_text.text()
+
+
+def test_note_ratings_accept_number_row_and_keypad_from_the_header(application, window):
+    widget, store = window
+    widget.show_page(1)
+    page = widget.pages[1]
+    page.stage.setCurrentText("Open strings")
+    page.size.setValue(8)
+    page.order.setCurrentText("Sequential")
+    page.start_round()
+    application.processEvents()
+
+    keys = (Qt.Key.Key_1, Qt.Key.Key_2, Qt.Key.Key_3, Qt.Key.Key_4)
+    for modifier in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+        for key in keys:
+            page.reveal()
+            widget.full_button.setFocus()
+            assert application.focusWidget() is widget.full_button
+            QTest.keyClick(widget.full_button, key, modifier)
+    assert [row["rating"] for row in store.attempts()] == [1, 2, 3, 4] * 2
+    assert not page.cards
 
 
 def test_space_pause_and_closing_a_round(application, window):
@@ -105,7 +127,7 @@ def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(applica
     assert page.voicing_pick.count() == len(page.current.shapes) > 1
     page.voicing_pick.setCurrentIndex(1)
     assert page.shown == page.current.shapes[1]
-    page.previous_button.click()
+    QTest.keyClick(page.session, Qt.Key.Key_Backspace)
     assert page.current.chord.symbol == "E"
     QTest.keyClick(page.session, Qt.Key.Key_Return)
     assert page.current.chord.symbol == "A"
@@ -116,6 +138,38 @@ def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(applica
     assert sum(store.daily_time().values()) > 0
     assert store.get("chord_practice_mode") == "Guided"
     assert store.get("guided_chord_round") == ["60s rock", 2, False]
+
+
+def test_backspace_revisits_the_previous_recall_chord_without_rating_it_again(application, window):
+    widget, store = window
+    widget.show_page(2)
+    page = widget.pages[2]
+    page.size.setValue(3)
+    page.limit_control.setValue(10)
+    page.order.setCurrentText("Sequential")
+    page.start_round()
+    application.processEvents()
+
+    first = page.current
+    QTest.keyClick(page.session, Qt.Key.Key_Space)
+    QTest.keyClick(page.session, Qt.Key.Key_3)
+    second = page.current
+    assert first != second and len(store.attempts()) == 1
+    QTest.keyClick(page.session, Qt.Key.Key_Backspace)
+    assert page.current == first and page.details.isVisible()
+    assert not page.rating_box.isVisible()
+    assert "Already rated" in page.counter.text()
+    page.started_at = monotonic() - 11
+    page.tick()
+    QTest.keyClick(page.session, Qt.Key.Key_4)
+    QTest.keyClick(page.session, Qt.Key.Key_Backspace)
+    assert page.current == first and len(store.attempts()) == 1
+    QTest.keyClick(page.session, Qt.Key.Key_Return)
+    assert page.current == second and not page.revealed
+    assert page.reveal_button.isVisible()
+    page.previous_button.click()
+    page.end_button.click()
+    assert page.status.text() == "Round ended · 1 of 3 cards rated."
 
 
 def test_fretboard_legends_follow_the_visible_markers(application, window):

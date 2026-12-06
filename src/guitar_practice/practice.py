@@ -104,15 +104,15 @@ class Flashcards(Page, Generic[T]):
         rating_row = row()
         rating_row.setContentsMargins(0, 0, 0, 0)
         self.rating_box.setLayout(rating_row)
-        self.rating_keys: list[QShortcut] = []
         for rating, name, hint in zip(Rating, RATINGS, RATING_HINTS, strict=True):
-            control = button(f"{rating.value}  {name}", rating == Rating.GOOD)
-            control.setToolTip(hint)
+            key = str(rating.value)
+            control = button(f"{key}  {name}", rating == Rating.GOOD)
+            control.setToolTip(f"{hint} Press {key} to rate.")
             control.clicked.connect(lambda checked=False, answer=rating: self.rate(answer))
             rating_row.addWidget(control)
-            self.rating_keys.append(
-                shortcut(self.session, str(rating.value), lambda answer=rating: self.rate(answer))
-            )
+            binding = shortcut(self.rating_box, key, lambda answer=rating: self.rate(answer))
+            binding.setContext(Qt.ShortcutContext.WindowShortcut)
+            binding.setKeys([QKeySequence(key), QKeySequence(f"Num+{key}")])
         rating_row.addStretch()
         self.interaction_layout.addWidget(self.rating_box)
         self.space_key = shortcut(self.session, "Space", self.space)
@@ -165,8 +165,6 @@ class Flashcards(Page, Generic[T]):
         self.response = 0
         self.interaction.show()
         self.rating_box.hide()
-        for binding in self.rating_keys:
-            binding.setEnabled(False)
         self.space_key.setEnabled(True)
         self.clock.clear()
         self.pause_button.setText("Pause")
@@ -200,8 +198,6 @@ class Flashcards(Page, Generic[T]):
         self.reveal_button.hide()
         self.show_answer()
         self.rating_box.show()
-        for binding in self.rating_keys:
-            binding.setEnabled(True)
         self.session.setFocus()
 
     def space(self) -> None:
@@ -619,6 +615,7 @@ class ChordPractice(Flashcards[ChordCard]):
     def __init__(self, store: Store) -> None:
         super().__init__(store, CHORD_LEGEND)
         self.guided = False
+        self.furthest_index = 0
         setup = QVBoxLayout(self.setup)
         setup.setContentsMargins(0, 0, 0, 0)
         frame, controls = panel()
@@ -680,17 +677,24 @@ class ChordPractice(Flashcards[ChordCard]):
         self.interaction_layout.insertWidget(3, self.details)
         self.voicing_pick.currentIndexChanged.connect(self.show_voicing)
         self.shown: Voicing | None = None
-        self.guided_actions = QWidget()
+        self.chord_navigation = QWidget()
         self.previous_button = button("Previous chord")
+        self.previous_button.setToolTip("Backspace")
         self.next_button = button("Next chord", True)
         self.next_button.setToolTip("Enter or Space")
         actions = row(self.previous_button, self.next_button)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.addStretch()
-        self.guided_actions.setLayout(actions)
-        self.interaction_layout.insertWidget(0, self.guided_actions)
-        self.previous_button.clicked.connect(lambda: self.move_guided(-1))
-        self.next_button.clicked.connect(lambda: self.move_guided(1))
+        self.chord_navigation.setLayout(actions)
+        self.interaction_layout.insertWidget(0, self.chord_navigation)
+        self.previous_button.clicked.connect(lambda: self.move_chord(-1))
+        self.next_button.clicked.connect(lambda: self.move_chord(1))
+        previous_key = shortcut(self.session, "Backspace", lambda: self.move_chord(-1))
+        previous_key.setContext(Qt.ShortcutContext.WindowShortcut)
+
+    @property
+    def revisiting(self) -> bool:
+        return not self.guided and self.i < self.furthest_index
 
     def preferences(self, settings: Preferences) -> None:
         super().preferences(settings)
@@ -724,6 +728,7 @@ class ChordPractice(Flashcards[ChordCard]):
 
     def start_round(self) -> None:
         self.guided = self.mode.currentText() == "Guided"
+        self.furthest_index = 0
         self.options.marker_notes.setChecked(self.guided)
         self.store.settings({"chord_practice_mode": self.mode.currentText()})
         if self.guided:
@@ -780,8 +785,10 @@ class ChordPractice(Flashcards[ChordCard]):
             Random().shuffle(cards)
         self.begin(cards[:count], limit=0)
 
-    def move_guided(self, step: int) -> None:
-        if not self.guided or not self.cards or self.paused_at is not None:
+    def move_chord(self, step: int) -> None:
+        if not self.cards or self.paused_at is not None:
+            return
+        if step > 0 and not (self.guided or self.revisiting):
             return
         index = self.i + step
         if index == len(self.cards):
@@ -792,23 +799,30 @@ class ChordPractice(Flashcards[ChordCard]):
             self.next_card()
 
     def enter(self) -> None:
-        if self.guided and self.paused_at is None:
-            self.move_guided(1)
+        if (self.guided or self.revisiting) and self.paused_at is None:
+            self.move_chord(1)
         else:
             super().enter()
 
     def space(self) -> None:
-        if self.guided:
+        if self.guided or self.revisiting:
             self.enter()
         else:
             super().space()
 
     def round_summary(self) -> str:
-        return "Guided round ended." if self.guided else super().round_summary()
+        if self.guided:
+            return "Guided round ended."
+        rated = max(self.i, self.furthest_index)
+        return f"Round ended · {rated} of {len(self.cards)} cards rated."
+
+    def rate(self, rating: Rating) -> None:
+        if not self.revisiting:
+            super().rate(rating)
 
     def last_question(self) -> None:
         card = self.current
-        if self.guided:
+        if self.guided or self.revisiting:
             self.question.setText(card.chord.title)
             return
         shape = card.shapes[0]
@@ -816,15 +830,17 @@ class ChordPractice(Flashcards[ChordCard]):
         self.question.setText(f"Play {card.chord.title}{specific}.")
 
     def show_front(self) -> None:
+        self.furthest_index = max(self.furthest_index, self.i)
         self.last_question()
         self.shown = None
-        self.guided_actions.setVisible(self.guided)
-        if self.guided:
-            self.counter.setText(
-                f"Chord {self.i + 1} of {len(self.cards)} · {self.guided_selection.currentText()}"
-            )
+        self.chord_navigation.setVisible(self.guided or self.i > 0)
+        self.previous_button.setEnabled(self.i > 0)
+        self.next_button.setVisible(self.guided or self.revisiting)
+        if self.guided or self.revisiting:
+            suffix = self.guided_selection.currentText() if self.guided else "Already rated"
+            self.counter.setText(f"Chord {self.i + 1} of {len(self.cards)} · {suffix}")
             self.reveal_button.hide()
-            self.previous_button.setEnabled(self.i > 0)
+            self.revealed = self.revisiting
             self.next_button.setText("Finish round" if self.i == len(self.cards) - 1 else "Next chord")
             self.show_voicings()
             return
