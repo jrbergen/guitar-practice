@@ -4,10 +4,10 @@ from time import monotonic
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from guitar_practice.app import MainWindow, load_preferences
 from guitar_practice.chords import Chord, grouped_chords
@@ -17,7 +17,7 @@ from guitar_practice.geometry import point, string_y, wire
 from guitar_practice.learning import Rating
 from guitar_practice.music import STANDARD, Position
 from guitar_practice.scaling import UIScale
-from guitar_practice.store import Store
+from guitar_practice.store import STANDARD_PROFILE, Attempt, Store
 from guitar_practice.transitions import resolve
 
 
@@ -289,6 +289,106 @@ def test_scale_preferences_survive_reopening_the_database(tmp_path):
         assert load_preferences(store).scale == UIScale()
     finally:
         store.close()
+
+
+def test_create_and_switch_users_keep_an_open_round_with_its_original_user(window, monkeypatch):
+    widget, store = window
+    assert widget.user_picker.currentText() == STANDARD_PROFILE.name
+    assert widget.confirm_startup_user()
+    widget.show_page(7)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Alex", True))
+    widget.pages[7].users.add_user()
+    alex = store.active_profile
+    assert alex.name == "Alex"
+    assert widget.user_picker.currentText() == "Alex"
+    widget.show_page(1)
+    page = widget.pages[1]
+    page.size.setValue(2)
+    page.start_round()
+    page.reveal()
+    page.rate(Rating.GOOD)
+    assert page.cards
+
+    i = widget.user_picker.findData(STANDARD_PROFILE.id)
+    widget.user_picker.setCurrentIndex(i)
+    widget.user_picker.activated.emit(i)
+    assert store.active_profile == STANDARD_PROFILE
+    assert store.attempts() == [] and store.daily_time() == {}
+    assert not page.cards
+    widget.select_user(alex.id)
+    assert store.active_profile == alex
+    assert len(store.attempts()) == 1
+    assert sum(store.daily_time().values()) > 0
+
+
+def test_startup_user_confirmation_is_modal_and_cannot_be_dismissed(application, window):
+    widget, store = window
+    alex = store.create_profile("Alex")
+    widget.select_user(alex.id)
+    observed = {}
+
+    def choose_standard():
+        dialog = application.activeModalWidget()
+        observed["modality"] = dialog.windowModality()
+        observed["prefilled"] = dialog.picker.currentText()
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        observed["visible_after_escape"] = dialog.isVisible()
+        observed["closed"] = dialog.close()
+        dialog.picker.setCurrentIndex(dialog.picker.findData(STANDARD_PROFILE.id))
+        observed["before_continue"] = store.active_profile
+        dialog.confirm_button.click()
+
+    QTimer.singleShot(0, choose_standard)
+    assert widget.confirm_startup_user()
+    assert observed == {
+        "modality": Qt.WindowModality.ApplicationModal,
+        "prefilled": "Alex",
+        "visible_after_escape": True,
+        "closed": False,
+        "before_continue": alex,
+    }
+    assert store.active_profile == STANDARD_PROFILE
+    assert widget.user_picker.currentText() == STANDARD_PROFILE.name
+
+
+def test_user_statistics_reset_requires_confirmation(application, window):
+    widget, store = window
+    alex = store.create_profile("Alex")
+    attempt = Attempt("E", "E major", "Chord", Rating.GOOD, True, 2)
+    widget.select_user(alex.id)
+    store.record(STANDARD.key, (attempt,), 6)
+    widget.select_user(STANDARD_PROFILE.id)
+    store.record(STANDARD.key, (attempt,), 9)
+    widget.show_page(7)
+    users = widget.pages[7].users
+    users.picker.setCurrentIndex(users.picker.findData(alex.id))
+    messages = []
+
+    def respond(accept: bool):
+        dialog = application.activeModalWidget()
+        messages.append(dialog.text())
+        if accept:
+            next(
+                b
+                for b in dialog.buttons()
+                if dialog.buttonRole(b) == QMessageBox.ButtonRole.DestructiveRole
+            ).click()
+        else:
+            dialog.button(QMessageBox.StandardButton.Cancel).click()
+
+    QTimer.singleShot(0, lambda: respond(False))
+    users.confirm_reset(today_only=False)
+    store.select_profile(alex.id)
+    assert len(store.attempts()) == 1
+    store.select_profile(STANDARD_PROFILE.id)
+
+    QTimer.singleShot(0, lambda: respond(True))
+    users.confirm_reset(today_only=True)
+    assert messages == ["Delete all practice history for Alex?", "Delete today’s statistics for Alex?"]
+    assert store.active_profile == STANDARD_PROFILE
+    assert len(store.attempts()) == 1
+    widget.select_user(alex.id)
+    assert store.attempts() == [] and store.daily_time() == {}
 
 
 def test_chord_overlay_fingers_barre_and_photo_calibration(application, window, tmp_path):

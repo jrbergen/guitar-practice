@@ -13,6 +13,7 @@ from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 from .fretboard import Fretboard, Photo, choose_photo
 from .music import STANDARD, TUNINGS, Tuning
 from .practice import ChordPractice, NotePractice
+from .profiles import ProfilePicker, ProfileSettings, StartupProfileDialog
 from .progress import Chart, Overview, Statistics
 from .reference import ChordLibrary, Explorer
 from .scaling import DEFAULT_SCALE, FONT_SCALE_RANGE, UI_SCALE_RANGE, UIScale
@@ -68,7 +70,9 @@ def load_preferences(store: Store) -> Preferences:
 
 
 class Settings(Page):
-    def __init__(self, value: Preferences, store: Store, save, save_scale) -> None:
+    def __init__(
+        self, value: Preferences, store: Store, save, save_scale, select_user, reset_statistics
+    ) -> None:
         super().__init__()
         self.save = save
         self.save_scale = save_scale
@@ -93,6 +97,9 @@ class Settings(Page):
         scale_actions.addStretch()
         layout.addLayout(scale_actions)
         layout.addWidget(label("Font scaling multiplies the master scale.", "muted", wrap=True))
+
+        self.users = ProfileSettings(store, select_user, reset_statistics)
+        self.content.addWidget(self.users)
 
         self.tuning = combo((*TUNINGS, "Custom"), value.tuning.name)
         self.custom = QLineEdit()
@@ -295,6 +302,8 @@ class MainWindow(QMainWindow):
         self.page_picker.setAccessibleName("Page")
         self.page_picker.activated.connect(self.show_page)
         head_row.addWidget(self.page_picker, 1)
+        self.user_picker = ProfilePicker("Active practice user")
+        head_row.addWidget(self.user_picker, 0, Qt.AlignmentFlag.AlignTop)
         self.full_button = button("Full screen")
         self.full_button.setToolTip("F11")
         self.full_button.clicked.connect(self.toggle_fullscreen)
@@ -309,7 +318,14 @@ class MainWindow(QMainWindow):
             Explorer(),
             ChordLibrary(),
             Statistics(store),
-            Settings(self.settings, store, self.save_preferences, self.save_scale),
+            Settings(
+                self.settings,
+                store,
+                self.save_preferences,
+                self.save_scale,
+                self.select_user,
+                self.reset_user_statistics,
+            ),
         )
         for page in self.pages:
             self.stack.addWidget(page)
@@ -319,6 +335,8 @@ class MainWindow(QMainWindow):
         self.nav.idClicked.connect(self.show_page)
         fullscreen = QShortcut(QKeySequence("F11"), self)
         fullscreen.activated.connect(self.toggle_fullscreen)
+        self.user_picker.activated.connect(lambda: self.select_user(self.user_picker.currentData()))
+        self.refresh_user_pickers()
         self.apply_preferences()
         self.show_page(0)
 
@@ -338,6 +356,35 @@ class MainWindow(QMainWindow):
         self.intro.setText(PAGES[index][1])
         self.stack.setCurrentIndex(index)
         self.pages[index].refresh()
+
+    def refresh_user_pickers(self) -> None:
+        profiles, active = self.store.profiles(), self.store.active_profile
+        self.user_picker.populate(profiles, active)
+        self.pages[7].users.update_profiles(profiles, active)
+
+    def confirm_startup_user(self) -> bool:
+        profiles = self.store.profiles()
+        if len(profiles) > 1:
+            dialog = StartupProfileDialog(profiles, self.store.active_profile, self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return False
+            self.select_user(dialog.picker.currentData())
+        return True
+
+    def select_user(self, profile_id: int) -> None:
+        if profile_id != self.store.active_profile.id:
+            self.finish_practice()
+            self.store.select_profile(profile_id)
+            for page in self.pages[1:4]:
+                page.status.clear()
+        self.refresh_user_pickers()
+        self.stack.currentWidget().refresh()
+
+    def reset_user_statistics(self, profile_id: int, today_only: bool) -> None:
+        if profile_id == self.store.active_profile.id:
+            self.finish_practice()
+        self.store.reset_statistics(profile_id, today_only=today_only)
+        self.stack.currentWidget().refresh()
 
     def save_preferences(self, value: Preferences) -> None:
         saved = {
@@ -406,11 +453,14 @@ class MainWindow(QMainWindow):
         if self.centralWidget() is not None:
             self.update_navigation()
 
-    def closeEvent(self, event: object) -> None:
+    def finish_practice(self) -> None:
         for page in self.pages[1:3]:
             if page.cards:
                 page.finish()
         self.pages[3].finish()
+
+    def closeEvent(self, event: object) -> None:
+        self.finish_practice()
         super().closeEvent(event)
 
 
@@ -430,19 +480,21 @@ def main(argv: list[str] | None = None) -> int:
         else os.getenv("GUITAR_PRACTICE_DB", str(Path(location) / "practice.sqlite3"))
     )
     store = Store(path)
-    window = MainWindow(store)
-    window.show()
-    if args.smoke_test:
-
-        def finish_smoke_test() -> None:
-            for index in range(len(PAGES)):
-                window.show_page(index)
-                app.processEvents()
-            print(f"Opened all {len(PAGES)} pages on Qt platform {app.platformName()}.")
-            window.close()
-
-        QTimer.singleShot(100, finish_smoke_test)
     try:
+        window = MainWindow(store)
+        window.show()
+        if not window.confirm_startup_user():
+            return 0
+        if args.smoke_test:
+
+            def finish_smoke_test() -> None:
+                for index in range(len(PAGES)):
+                    window.show_page(index)
+                    app.processEvents()
+                print(f"Opened all {len(PAGES)} pages on Qt platform {app.platformName()}.")
+                window.close()
+
+            QTimer.singleShot(100, finish_smoke_test)
         return app.exec()
     finally:
         store.close()

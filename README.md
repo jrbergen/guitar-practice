@@ -30,6 +30,12 @@ In **Chord transitions**, **Start progression** opens a preview. Press **Start**
 
 **A4 reference** controls the frequency of concert A. Changing to E♭ standard lowers each open string by a semitone and leaves the A4 reference at its selected frequency.
 
+## Practice users
+
+The app starts with a **Standard** user. Practice history from older versions belongs to Standard. Add users in **Settings → Users and statistics**, and switch users with the dropdown beside **Full screen**. With multiple users, confirm the last-used user or choose a different one when the app opens. Switching users ends the current round and saves its progress under the user who started it.
+
+Practice time, card reviews, and statistics are kept per user. Display and instrument settings are shared. To reset statistics, choose the user in **Settings → Users and statistics**, then choose **Reset today** or **Reset all history** and confirm. Resetting today uses the local calendar day and retains reviews earned from earlier practice.
+
 The **Fretboard explorer** supports click-to-inspect notes, pitch-class matches, octaves, intervals and scales. The **Chord library** includes shape comparison, diagrams, technique and TAB. Settings apply to all sections. An optional local photograph can be calibrated with four landmarks in a straight-on image: the low and high strings at the nut and at the 24th fret. The app maps the same vector overlays onto the calibrated fretboard. For a strongly angled, curved or distorted photo, use the vector view.
 
 ## Design
