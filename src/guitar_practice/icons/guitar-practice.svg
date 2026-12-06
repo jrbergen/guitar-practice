@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="tile" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#ffe2b7"/>
+      <stop offset=".52" stop-color="#ffbf77"/>
+      <stop offset="1" stop-color="#d77e3d"/>
+    </linearGradient>
+    <linearGradient id="lacquer" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#545b67"/>
+      <stop offset=".34" stop-color="#222732"/>
+      <stop offset=".72" stop-color="#0e1118"/>
+      <stop offset="1" stop-color="#252833"/>
+    </linearGradient>
+    <linearGradient id="fretboard">
+      <stop stop-color="#3a2a33"/>
+      <stop offset=".51" stop-color="#624747"/>
+      <stop offset="1" stop-color="#34252c"/>
+    </linearGradient>
+    <path id="body" d="M111 153
+      C101 163 96 162 89 155 C83 149 81 140 85 131
+      C67 139 66 158 73 174 C79 186 68 198 65 211
+      C61 228 71 242 86 244 C102 248 116 238 128 239
+      C142 239 151 246 167 241 C184 237 191 221 187 205
+      C183 192 172 183 175 172 C177 163 182 151 172 144
+      C174 156 164 170 153 166 C147 164 143 159 142 154 Z"/>
+  </defs>
+  <rect x="7" y="7" width="242" height="242" rx="56" fill="url(#tile)" stroke="#ae592d" stroke-width="2"/>
+  <rect x="11" y="11" width="234" height="234" rx="53" fill="none" stroke="#fff4dd" stroke-opacity=".62" stroke-width="2"/>
+  <g transform="translate(18 3) scale(.95) rotate(37 128 128)" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#body" transform="translate(4 5)" fill="#743922" opacity=".27"/>
+    <use xlink:href="#body" fill="url(#lacquer)" stroke="#3a2526" stroke-width="4"/>
+    <path d="M84 136 C74 148 76 162 82 174 C86 187 74 203 73 215 C72 228 81 236 91 237"
+          fill="none" stroke="#c6ced9" stroke-opacity=".44" stroke-width="2.5"/>
+    <path d="M170 181 C171 189 181 201 181 213 C181 226 172 233 163 236"
+          fill="none" stroke="#c6ced9" stroke-opacity=".24" stroke-width="2"/>
+
+    <!-- Pointed headstock with six inline tuners and a bound fretboard. -->
+    <path d="M117 59 L113 48 L101 19 L137 26 L150 40 L140 46 L135 47 L135 59 Z"
+          fill="url(#lacquer)" stroke="#3a2526" stroke-width="3"/>
+    <path d="M104 21 L114 46" fill="none" stroke="#abb8c6" stroke-opacity=".65" stroke-width="2"/>
+    <path d="M117 55 H135 L144 175 H109 Z" fill="url(#fretboard)" stroke="#d7c8b7" stroke-width="2"/>
+    <path d="M116 57 H136" stroke="#f0ddba" stroke-width="3"/>
+    <path d="M116 70 H137 M115 84 H138 M114 97 H139 M113 109 H140
+             M112 120 H140 M112 130 H141 M111 140 H142 M110 149 H142 M110 157 H143 M109 165 H143"
+          fill="none" stroke="#dbcbbb" stroke-opacity=".84" stroke-width="1.5"/>
+    <path d="M119 75 H132 L120 82 Z M118 89 H133 L119 95 Z M117 102 H134 L118 108 Z
+             M116 125 H135 L117 129 Z M115 144 H137 L116 148 Z M114 160 H138 L115 164 Z"
+          fill="#faefe0"/>
+    <g fill="#e1e6ec" stroke="#5c626e" stroke-width="1">
+      <circle cx="109" cy="27" r="2.5"/><circle cx="113" cy="32" r="2.5"/>
+      <circle cx="117" cy="37" r="2.5"/><circle cx="121" cy="42" r="2.5"/>
+      <circle cx="125" cy="47" r="2.5"/><circle cx="129" cy="52" r="2.5"/>
+    </g>
+
+    <!-- Humbucker–single coil–humbucker layout and chrome bridge. -->
+    <g fill="#151a22" stroke="#8e98a6" stroke-width="1.6">
+      <rect x="105" y="175" width="43" height="9" rx="2"/>
+      <rect x="108" y="187" width="37" height="5" rx="2"/>
+      <rect x="105" y="195" width="43" height="9" rx="2"/>
+    </g>
+    <rect x="107" y="208" width="39" height="8" rx="2" fill="#b9c3cf" stroke="#3d4652" stroke-width="1.5"/>
+    <path d="M110 211 H143" stroke="#eef3f8" stroke-opacity=".72"/>
+    <path d="M120 59 L113 211 M123 59 L118 211 M126 59 L123 211
+             M129 59 L129 211 M132 59 L135 211 M134 59 L141 211"
+          fill="none" stroke="#f5e1bd" stroke-opacity=".61" stroke-width=".8"/>
+    <g fill="#c6d0dc" stroke="#6b7380" stroke-width="1.1">
+      <circle cx="161" cy="213" r="3.6"/>
+      <circle cx="166" cy="224" r="3.6"/>
+    </g>
+    <path d="M154 201 L159 197" stroke="#d6dbe2" stroke-width="2.3"/>
+  </g>
+</svg>

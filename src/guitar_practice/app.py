@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QStandardPaths, QTimer, Qt
-from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut
+from PySide6.QtGui import QFontMetrics, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -473,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Guitar Practice")
     app.setOrganizationName("Guitar Practice")
+    app.setDesktopFileName("guitar-practice")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("icons") / "guitar-practice.svg")))
     location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
     path = (
         ":memory:"
