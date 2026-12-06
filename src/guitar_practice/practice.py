@@ -1,4 +1,4 @@
-"""Note and chord flashcard sessions with manual execution ratings."""
+"""Recall and guided practice sessions."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QFormLayout, QGridLayout, QLineEdit, QProgressBar, QVBoxLayout, QWidget
 
+from .chord_sets import CHORD_SETS
 from .chords import BEGINNER, CATEGORIES, Chord, Voicing, grouped_chords
 from .exercises import Card, Config, Kind, STAGES, generate, hand_finger
 from .fretboard import Fretboard, Marker
@@ -113,7 +114,7 @@ class Flashcards(Page, Generic[T]):
             )
         rating_row.addStretch()
         self.interaction_layout.addWidget(self.rating_box)
-        self.space_key = shortcut(self.session, "Space", self.reveal)
+        self.space_key = shortcut(self.session, "Space", self.space)
         self.enter_key = shortcut(self.session, "Return", self.enter)
         self.keypad_enter = shortcut(self.session, "Enter", self.enter)
         shortcut(self.session, "Escape", self.pause)
@@ -202,6 +203,9 @@ class Flashcards(Page, Generic[T]):
             binding.setEnabled(True)
         self.session.setFocus()
 
+    def space(self) -> None:
+        self.reveal()
+
     def enter(self) -> None:
         if self.paused_at is not None:
             self.pause()
@@ -250,11 +254,14 @@ class Flashcards(Page, Generic[T]):
         self.timer.stop()
         if self.i < len(self.cards):
             self.store.record(self.settings.tuning.key, (), self.elapsed())
-        self.status.setText(f"Round ended · {self.i} of {len(self.cards)} cards rated.")
+        self.status.setText(self.round_summary())
         self.cards.clear()
         self.paused_at = None
         self.session.hide()
         self.setup.show()
+
+    def round_summary(self) -> str:
+        return f"Round ended · {self.i} of {len(self.cards)} cards rated."
 
     def show_front(self) -> None:
         raise NotImplementedError
@@ -610,26 +617,40 @@ class ChordCard:
 class ChordPractice(Flashcards[ChordCard]):
     def __init__(self, store: Store) -> None:
         super().__init__(store)
+        self.guided = False
         setup = QVBoxLayout(self.setup)
         setup.setContentsMargins(0, 0, 0, 0)
         frame, controls = panel()
         setup.addWidget(frame)
-        form = QFormLayout()
+        self.form = QFormLayout()
+        self.form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.mode = combo(("Recall", "Guided"))
+        self.mode.setAccessibleName("Chord practice mode")
         self.category = combo(("Beginner mix", "All categories", *CATEGORIES))
         self.size = spin(1, 150, 12)
         self.limit_control = spin(0, 300, 0, " s")
         self.limit_control.setSpecialValueText("Untimed")
         self.order = combo(ORDERS)
         self.by_shape = check("Prompt for a specific voicing")
-        form.addRow("Chord category", self.category)
-        form.addRow("Cards per round", self.size)
-        form.addRow("Time per card", self.limit_control)
-        form.addRow("Selection", self.order)
-        controls.addLayout(form)
-        controls.addWidget(self.by_shape)
-        start = button("Start chord round", True)
-        start.clicked.connect(self.start_round)
-        start_row = row(start)
+        self.guided_selection = combo(CHORD_SETS)
+        self.guided_selection.setAccessibleName("Guided chord selection")
+        self.guided_size = spin(1, 150, 12)
+        self.guided_shuffle = check("Shuffle chord order")
+        self.guided_description = label(style="muted", wrap=True)
+        self.form.addRow("Mode", self.mode)
+        self.form.addRow("Chord category", self.category)
+        self.form.addRow("Cards per round", self.size)
+        self.form.addRow("Time per card", self.limit_control)
+        self.form.addRow("Selection", self.order)
+        self.form.addRow(self.by_shape)
+        self.form.addRow("Chord selection", self.guided_selection)
+        self.form.addRow(self.guided_description)
+        self.form.addRow("Maximum chords", self.guided_size)
+        self.form.addRow(self.guided_shuffle)
+        controls.addLayout(self.form)
+        self.start_button = button("Start chord round", True)
+        self.start_button.clicked.connect(self.start_round)
+        start_row = row(self.start_button)
         start_row.addStretch()
         setup.addLayout(start_row)
         saved = store.get("chord_round")
@@ -640,6 +661,17 @@ class ChordPractice(Flashcards[ChordCard]):
             self.limit_control.setValue(limit)
             self.order.setCurrentText(order)
             self.by_shape.setChecked(by_shape)
+        saved = store.get("guided_chord_round")
+        if isinstance(saved, list) and len(saved) == 3:
+            selection, size, shuffle = saved
+            self.guided_selection.setCurrentText(selection)
+            self.guided_size.setValue(size)
+            self.guided_shuffle.setChecked(shuffle)
+        self.mode.setCurrentText(str(store.get("chord_practice_mode", "Recall")))
+        self.mode.currentTextChanged.connect(self.update_mode)
+        self.guided_selection.currentTextChanged.connect(self.update_mode)
+        self.update_mode()
+
         self.voicing_pick = combo(())
         self.voicing_pick.setAccessibleName("Chord voicing")
         self.details = ChordDetails()
@@ -647,8 +679,55 @@ class ChordPractice(Flashcards[ChordCard]):
         self.interaction_layout.insertWidget(3, self.details)
         self.voicing_pick.currentIndexChanged.connect(self.show_voicing)
         self.shown: Voicing | None = None
+        self.guided_actions = QWidget()
+        self.previous_button = button("Previous chord")
+        self.next_button = button("Next chord", True)
+        self.next_button.setToolTip("Enter or Space")
+        actions = row(self.previous_button, self.next_button)
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.addStretch()
+        self.guided_actions.setLayout(actions)
+        self.interaction_layout.insertWidget(0, self.guided_actions)
+        self.previous_button.clicked.connect(lambda: self.move_guided(-1))
+        self.next_button.clicked.connect(lambda: self.move_guided(1))
+
+    def preferences(self, settings: Preferences) -> None:
+        super().preferences(settings)
+        self.update_mode()
+
+    def update_mode(self) -> None:
+        guided = self.mode.currentText() == "Guided"
+        for field in (self.category, self.size, self.limit_control, self.order, self.by_shape):
+            self.form.setRowVisible(field, not guided)
+        for field in (
+            self.guided_selection,
+            self.guided_size,
+            self.guided_description,
+            self.guided_shuffle,
+        ):
+            self.form.setRowVisible(field, guided)
+        self.start_button.setText("Start guided round" if guided else "Start chord round")
+        if guided:
+            selection = CHORD_SETS[self.guided_selection.currentText()]
+            tuning = self.settings.tuning
+            count = len(selection.chords(tuning))
+            summary = (
+                f"{count} {'chord' if count == 1 else 'chords'} available in {tuning.name}."
+                if count
+                else f"No voicings available for this selection in {tuning.name}."
+            )
+            self.guided_description.setText(f"{selection.description} {summary}")
+            self.start_button.setEnabled(count > 0)
+        else:
+            self.start_button.setEnabled(True)
 
     def start_round(self) -> None:
+        self.guided = self.mode.currentText() == "Guided"
+        self.options.marker_notes.setChecked(self.guided)
+        self.store.settings({"chord_practice_mode": self.mode.currentText()})
+        if self.guided:
+            self.start_guided_round()
+            return
         category = self.category.currentText()
         categories = (
             BEGINNER
@@ -688,8 +767,49 @@ class ChordPractice(Flashcards[ChordCard]):
         )
         self.begin(cards, self.limit_control.value())
 
+    def start_guided_round(self) -> None:
+        name = self.guided_selection.currentText()
+        count, shuffle = self.guided_size.value(), self.guided_shuffle.isChecked()
+        self.store.settings({"guided_chord_round": [name, count, shuffle]})
+        cards = [
+            ChordCard(chord, shapes)
+            for chord, shapes in CHORD_SETS[name].chords(self.settings.tuning).items()
+        ]
+        if shuffle:
+            Random().shuffle(cards)
+        self.begin(cards[:count], limit=0)
+
+    def move_guided(self, step: int) -> None:
+        if not self.guided or not self.cards or self.paused_at is not None:
+            return
+        index = self.i + step
+        if index == len(self.cards):
+            self.finish()
+        elif 0 <= index < len(self.cards):
+            self.store.record(self.settings.tuning.key, (), self.elapsed())
+            self.i = index
+            self.next_card()
+
+    def enter(self) -> None:
+        if self.guided and self.paused_at is None:
+            self.move_guided(1)
+        else:
+            super().enter()
+
+    def space(self) -> None:
+        if self.guided:
+            self.enter()
+        else:
+            super().space()
+
+    def round_summary(self) -> str:
+        return "Guided round ended." if self.guided else super().round_summary()
+
     def last_question(self) -> None:
         card = self.current
+        if self.guided:
+            self.question.setText(card.chord.title)
+            return
         shape = card.shapes[0]
         specific = f" · {shape.name} (fret {min(p.fret for p in shape.played)})" if card.specific else ""
         self.question.setText(f"Play {card.chord.title}{specific}.")
@@ -697,10 +817,24 @@ class ChordPractice(Flashcards[ChordCard]):
     def show_front(self) -> None:
         self.last_question()
         self.shown = None
+        self.guided_actions.setVisible(self.guided)
+        if self.guided:
+            self.counter.setText(
+                f"Chord {self.i + 1} of {len(self.cards)} · {self.guided_selection.currentText()}"
+            )
+            self.reveal_button.hide()
+            self.previous_button.setEnabled(self.i > 0)
+            self.next_button.setText("Finish round" if self.i == len(self.cards) - 1 else "Next chord")
+            self.show_voicings()
+            return
         for widget in (self.voicing_pick, self.board, self.options, self.details):
             widget.hide()
 
     def show_answer(self) -> None:
+        self.show_voicings()
+        self.feedback.setText("Rate how you played the chord you selected.")
+
+    def show_voicings(self) -> None:
         card = self.current
         self.voicing_pick.blockSignals(True)
         self.voicing_pick.clear()
@@ -711,7 +845,6 @@ class ChordPractice(Flashcards[ChordCard]):
         for widget in (self.voicing_pick, self.board, self.options, self.details):
             widget.show()
         self.voicing_pick.setVisible(len(card.shapes) > 1)
-        self.feedback.setText("Rate how you played the chord you selected.")
         self.show_voicing(0)
 
     def show_voicing(self, index: int) -> None:

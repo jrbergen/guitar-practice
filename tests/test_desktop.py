@@ -72,6 +72,7 @@ def test_space_pause_and_closing_a_round(application, window):
     page.order.setCurrentText("Sequential")
     page.start_round()
     application.processEvents()
+    assert page.reveal_button.isVisible() and not page.board.isVisible()
     QTest.keyClick(page.session, Qt.Key.Key_Escape)
     assert page.paused_at is not None
     QTest.keyClick(page.session, Qt.Key.Key_Return)
@@ -82,6 +83,39 @@ def test_space_pause_and_closing_a_round(application, window):
     assert page.board.markers
     page.rate(Rating.GOOD)
     assert {r["skill"] for r in store.proficiency(STANDARD.key)} == {"Chord", "Voicing"}
+
+
+def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(application, window):
+    widget, store = window
+    widget.show_page(2)
+    page = widget.pages[2]
+    page.mode.setCurrentText("Guided")
+    page.guided_selection.setCurrentText("60s rock")
+    page.guided_size.setValue(2)
+    page.start_button.click()
+    application.processEvents()
+
+    assert page.current.chord.symbol == "E"
+    assert page.board.isVisible() and page.board.markers
+    assert page.details.isVisible() and page.details.tab.text()
+    assert not page.reveal_button.isVisible() and not page.rating_box.isVisible()
+    assert not page.previous_button.isEnabled()
+    QTest.keyClick(page.session, Qt.Key.Key_Space)
+    assert page.current.chord.symbol == "A"
+    assert page.voicing_pick.count() == len(page.current.shapes) > 1
+    page.voicing_pick.setCurrentIndex(1)
+    assert page.shown == page.current.shapes[1]
+    page.previous_button.click()
+    assert page.current.chord.symbol == "E"
+    QTest.keyClick(page.session, Qt.Key.Key_Return)
+    assert page.current.chord.symbol == "A"
+    page.next_button.click()
+
+    assert not page.cards and "Guided round ended" in page.status.text()
+    assert store.attempts() == [] and store.reviews(STANDARD.key) == {}
+    assert sum(store.daily_time().values()) > 0
+    assert store.get("chord_practice_mode") == "Guided"
+    assert store.get("guided_chord_round") == ["60s rock", 2, False]
 
 
 def test_click_to_submit_position_and_keep_execution_separate(application, window):

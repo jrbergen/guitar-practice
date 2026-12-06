@@ -234,7 +234,7 @@ class Settings(Page):
 PAGES = (
     ("Dashboard", "Practice time, recent activity and reviews."),
     ("Note practice", "Learn notes, octaves and intervals across the neck."),
-    ("Chord practice", "Recall a chord, then check your grip and strumming strings."),
+    ("Chord practice", "Learn with visible fingerings or practice recalling chord shapes."),
     ("Chord transitions", "Change shapes in time and rate each transition."),
     ("Fretboard explorer", "Inspect positions and see how musical patterns repeat."),
     ("Chord library", "Find a chord and compare validated voicings."),

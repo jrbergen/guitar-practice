@@ -24,7 +24,9 @@ Under **Settings → Display**, **Master UI scale** adjusts controls, spacing, d
 
 ## Practice
 
-Pick any stage in **Note practice** or customize its strings, fret range and question types. Use Space to reveal, Enter to submit or continue, 1–4 to rate, and Escape to pause. F11 toggles full screen. In **Chord practice**, pick a category and reveal the recommended voicing or compare alternatives. In **Chord transitions**, follow the beat counter and rate each directed transition independently when the set ends. **Statistics** offers separate heatmaps for identification, location recall and physical execution.
+Pick any stage in **Note practice** or customize its strings, fret range and question types. Use Space to reveal, Enter to submit or continue, 1–4 to rate, and Escape to pause. F11 toggles full screen. In **Chord transitions**, follow the beat counter and rate each directed transition independently when the set ends. **Statistics** offers separate heatmaps for identification, location recall and physical execution.
+
+In **Chord practice**, choose **Guided** to see finger positions, tablature, and technique tips for every chord as it opens. Pick from 40 selections based on difficulty, genre, technique, or key. Each selection uses voicings available in the active tuning. Use **Previous chord** or **Next chord** to work through it at your own pace. Space and Enter advance. Guided practice contributes practice time. Choose **Recall** for scored flashcards and spaced reviews.
 
 In **Chord transitions**, **Start progression** opens a preview. Press **Start** when your guitar is ready. In **Note practice**, the full-neck toggle keeps the full neck visible across cards. A custom fret range follows you between cards and temporarily shifts when the current note falls outside it.
 
