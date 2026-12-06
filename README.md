@@ -28,6 +28,8 @@ Pick any stage in **Note practice** or customize its strings, fret range and que
 
 In **Chord practice**, choose **Guided** to see finger positions, tablature, and technique tips for every chord as it opens. Pick from 40 selections based on difficulty, genre, technique, or key. Each selection uses voicings available in the active tuning. Use **Previous chord** or **Next chord** to work through it at your own pace. Space and Enter advance. Guided practice contributes practice time. Choose **Recall** for scored flashcards and spaced reviews. Backspace goes to the previous chord in either mode and keeps any ratings already recorded.
 
+**About this chord** appears below the playing instructions in **Chord practice** and **Chord library**. The notes describe styles, characteristic intervals, and related progressions. [Fender on power chords](https://www.fender.com/articles/chords/what-is-a-power-chord) · [Guitar World on funk chords](https://www.guitarworld.com/lessons/artist-lessons/70s-funk-guitar-masterclass) · [Berklee on harmony](https://assets.online.berklee.edu/handbooks/berklee-online-piano-handbook.pdf)
+
 In **Chord transitions**, **Start progression** opens a preview. Press **Start** when your guitar is ready. In **Note practice**, the full-neck toggle keeps the full neck visible across cards. A custom fret range follows you between cards and temporarily shifts when the current note falls outside it.
 
 **A4 reference** controls the frequency of concert A. Changing to E♭ standard lowers each open string by a semitone and leaves the A4 reference at its selected frequency.

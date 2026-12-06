@@ -233,7 +233,7 @@ class ChordLibrary(Page):
         self.options.marker_notes.setChecked(True)
         layout.addWidget(self.options)
         layout.addWidget(self.board_view)
-        self.details = ChordDetails()
+        self.details = ChordDetails(show_about=True)
         layout.addWidget(self.details)
         self.comparison, comparison_layout = panel()
         comparison_layout.addWidget(label("Comparison voicing", "section"))

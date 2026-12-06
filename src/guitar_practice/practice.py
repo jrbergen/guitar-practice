@@ -672,7 +672,7 @@ class ChordPractice(Flashcards[ChordCard]):
 
         self.voicing_pick = combo(())
         self.voicing_pick.setAccessibleName("Chord voicing")
-        self.details = ChordDetails()
+        self.details = ChordDetails(show_about=True)
         self.interaction_layout.insertWidget(0, self.voicing_pick)
         self.interaction_layout.insertWidget(3, self.details)
         self.voicing_pick.currentIndexChanged.connect(self.show_voicing)
@@ -822,12 +822,15 @@ class ChordPractice(Flashcards[ChordCard]):
 
     def last_question(self) -> None:
         card = self.current
+        title = card.chord.title
+        if card.chord.quality == "power":
+            title = f"{title} (power chord)"
         if self.guided or self.revisiting:
-            self.question.setText(card.chord.title)
+            self.question.setText(title)
             return
         shape = card.shapes[0]
         specific = f" · {shape.name} (fret {min(p.fret for p in shape.played)})" if card.specific else ""
-        self.question.setText(f"Play {card.chord.title}{specific}.")
+        self.question.setText(f"Play {title}{specific}.")
 
     def show_front(self) -> None:
         self.furthest_index = max(self.furthest_index, self.i)

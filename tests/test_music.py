@@ -1,5 +1,6 @@
 import pytest
 
+from guitar_practice.chord_info import describe_chord
 from guitar_practice.chords import (
     CATEGORIES,
     DIM_AUG,
@@ -76,6 +77,19 @@ def test_theory_spells_chord_degrees():
         "A♭♭",
     ]
     assert Chord(0, "minor", 3).symbol == "Cm/E♭"
+
+
+def test_all_library_chords_have_distinct_notes_in_each_tuning():
+    for tuning in TUNINGS.values():
+        descriptions = [describe_chord(chord) for chord in grouped_chords(tuning)]
+        assert all(descriptions)
+        assert len(set(descriptions)) == len(descriptions)
+
+
+def test_chord_notes_use_the_actual_chord_tones_and_bass():
+    assert "F♯ and C♯" in describe_chord(Chord(6, "power"))
+    assert "Dm7–G7–C" in describe_chord(Chord(2, "minor seventh"))
+    assert "C/E puts E in the bass" in describe_chord(Chord(0, "major", 4))
 
 
 def test_all_curated_standard_examples_are_valid_and_use_all_categories():

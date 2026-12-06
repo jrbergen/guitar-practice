@@ -120,10 +120,13 @@ def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(applica
     assert page.current.chord.symbol == "E"
     assert page.board.isVisible() and page.board.markers
     assert page.details.isVisible() and page.details.tab.text()
+    first_note = page.details.about.text()
+    assert first_note
     assert not page.reveal_button.isVisible() and not page.rating_box.isVisible()
     assert not page.previous_button.isEnabled()
     QTest.keyClick(page.session, Qt.Key.Key_Space)
     assert page.current.chord.symbol == "A"
+    assert page.details.about.text() != first_note
     assert page.voicing_pick.count() == len(page.current.shapes) > 1
     page.voicing_pick.setCurrentIndex(1)
     assert page.shown == page.current.shapes[1]
@@ -138,6 +141,33 @@ def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(applica
     assert sum(store.daily_time().values()) > 0
     assert store.get("chord_practice_mode") == "Guided"
     assert store.get("guided_chord_round") == ["60s rock", 2, False]
+
+
+def test_power_chord_prompt_and_about_section_in_practice_and_library(application, window):
+    widget, _ = window
+    widget.show_page(2)
+    practice = widget.pages[2]
+    practice.category.setCurrentText("Power chords")
+    practice.order.setCurrentText("Sequential")
+    practice.start_round()
+    application.processEvents()
+
+    assert practice.current.chord.symbol == "E5"
+    assert "E5 (power chord)" in practice.question.text()
+    assert not practice.details.about.isVisible()
+    QTest.keyClick(practice.session, Qt.Key.Key_Space)
+    assert practice.details.about.isVisible()
+    assert "E and B" in practice.details.about.text()
+
+    widget.show_page(5)
+    library = widget.pages[5]
+    library.search.setText("E5")
+    assert library.current.symbol == "E5"
+    assert library.details.about.isVisible()
+    assert library.details.about.text() == practice.details.about.text()
+    library.search.setText("Cmaj7")
+    assert library.current.symbol == "Cmaj7"
+    assert "semitone below the next C" in library.details.about.text()
 
 
 def test_backspace_revisits_the_previous_recall_chord_without_rating_it_again(application, window):

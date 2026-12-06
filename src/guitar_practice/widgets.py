@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .chord_info import describe_chord
 from .chords import Voicing
 from .fretboard import Fretboard, Photo
 from .music import FRETS, STANDARD, Tuning
@@ -413,7 +414,7 @@ class ChordDiagram(QWidget):
 
 
 class ChordDetails(QWidget):
-    def __init__(self) -> None:
+    def __init__(self, *, show_about: bool = False) -> None:
         super().__init__()
         self.diagram = ChordDiagram()
         self.technique = label(style="muted", wrap=True)
@@ -425,6 +426,12 @@ class ChordDetails(QWidget):
         details.addWidget(self.notes)
         details.addWidget(self.strum)
         details.addWidget(self.technique)
+        self.about = None
+        if show_about:
+            details.addSpacing(6)
+            details.addWidget(label("About this chord", "section"))
+            self.about = label(style="muted", wrap=True)
+            details.addWidget(self.about)
         details.addStretch()
         layout = row(self.diagram, self.tab)
         layout.addLayout(details, 1)
@@ -459,6 +466,8 @@ class ChordDetails(QWidget):
             f"Play strings {sounding}" + (f"   ·   Mute {muted}" if muted else "") + barre
         )
         self.technique.setText(shape.technique)
+        if self.about is not None:
+            self.about.setText(describe_chord(chord))
         self.tab.setText(
             "\n".join(
                 f"{tuning.string_name(stop.string, False):<2} {line[2:]}"
