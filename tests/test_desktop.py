@@ -311,6 +311,32 @@ def test_large_scales_keep_display_controls_and_navigation_reachable(application
     assert widget.page_picker.currentText() == "Fretboard explorer"
 
 
+def test_fullscreen_restores_maximized_and_normal_window_states(application, window):
+    widget, _ = window
+    widget.resize(1020, 680)
+    application.processEvents()
+    normal_size = widget.size()
+
+    widget.showMaximized()
+    application.processEvents()
+    assert widget.isMaximized()
+    widget.full_button.click()
+    assert widget.isFullScreen()
+    widget.full_button.click()
+    application.processEvents()
+    assert widget.isMaximized() and not widget.isFullScreen()
+    assert widget.full_button.text() == "Full screen"
+
+    widget.showNormal()
+    application.processEvents()
+    widget.full_button.click()
+    assert widget.isFullScreen()
+    widget.full_button.click()
+    application.processEvents()
+    assert not widget.isMaximized() and not widget.isFullScreen()
+    assert widget.size() == normal_size
+
+
 def test_scale_preferences_survive_reopening_the_database(tmp_path):
     path = tmp_path / "practice.sqlite3"
     store = Store(path)

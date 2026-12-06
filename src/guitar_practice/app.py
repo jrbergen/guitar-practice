@@ -248,6 +248,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = store
         self.settings = load_preferences(store)
+        self._maximized_before_fullscreen = False
         application = QApplication.instance()
         application.setStyle("Fusion")
         apply_theme(application, self.settings.theme, self.settings.scale)
@@ -341,12 +342,14 @@ class MainWindow(QMainWindow):
         self.show_page(0)
 
     def toggle_fullscreen(self) -> None:
-        if self.isFullScreen():
-            self.showNormal()
-            self.full_button.setText("Full screen")
-        else:
+        if not self.isFullScreen():
+            self._maximized_before_fullscreen = self.isMaximized()
             self.showFullScreen()
-            self.full_button.setText("Exit full screen")
+        elif self._maximized_before_fullscreen:
+            self.showMaximized()
+        else:
+            self.showNormal()
+        self.full_button.setText("Exit full screen" if self.isFullScreen() else "Full screen")
         self.update_navigation()
 
     def show_page(self, index: int) -> None:
