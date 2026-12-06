@@ -118,6 +118,50 @@ def test_guided_chords_show_fingerings_immediately_and_log_unscored_time(applica
     assert store.get("guided_chord_round") == ["60s rock", 2, False]
 
 
+def test_fretboard_legends_follow_the_visible_markers(application, window):
+    widget, _ = window
+    widget.show_page(1)
+    notes = widget.pages[1]
+    notes.start_round()
+    application.processEvents()
+    legend = notes.board_view.legend
+    assert legend.isVisible()
+    assert all(text in legend.text() for text in ("Answer", "Prompt&nbsp;note", "Your&nbsp;guess"))
+
+    widget.show_page(2)
+    chords = widget.pages[2]
+    chords.start_round()
+    legend = chords.board_view.legend
+    assert not legend.isVisible()
+    chords.reveal()
+    assert legend.isVisible()
+    chord_text = legend.text()
+    assert all(
+        text in chord_text
+        for text in ("Root&nbsp;note", "Other&nbsp;chord&nbsp;note", "Skip&nbsp;string")
+    )
+
+    widget.show_page(3)
+    transitions = widget.pages[3]
+    transitions.prepare()
+    transitions.begin()
+    assert transitions.board_view.legend.isVisible()
+    assert transitions.board_view.legend.text() == chord_text
+
+    widget.show_page(4)
+    explorer = widget.pages[4]
+    explorer.mode.setCurrentText("Scale")
+    assert explorer.board_view.legend.isVisible()
+    assert "Other&nbsp;scale&nbsp;notes" in explorer.board_view.legend.text()
+    explorer.mode.setCurrentText("Chord shape")
+    assert explorer.board_view.legend.text() == chord_text
+
+    widget.show_page(5)
+    library = widget.pages[5]
+    assert library.board_view.legend.isVisible()
+    assert library.board_view.legend.text() == chord_text
+
+
 def test_click_to_submit_position_and_keep_execution_separate(application, window):
     widget, store = window
     widget.show_page(1)

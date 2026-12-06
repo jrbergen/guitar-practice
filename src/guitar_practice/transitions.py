@@ -16,7 +16,7 @@ from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
 from PySide6.QtWidgets import QFormLayout, QLineEdit, QVBoxLayout, QWidget
 
 from .chords import Chord, Voicing, grouped_chords
-from .fretboard import Fretboard
+from .fretboard import CHORD_LEGEND, FretboardView
 from .music import FLATS, SHARPS
 from .learning import Rating
 from .practice import RATINGS, RATING_HINTS, shortcut
@@ -194,10 +194,11 @@ class Transitions(Page):
         session.addLayout(ready_actions)
         self.beats = label(style="metric")
         session.addWidget(self.beats)
-        self.board = Fretboard()
+        self.board_view = FretboardView(CHORD_LEGEND)
+        self.board = self.board_view.board
         self.options = BoardOptions(self.board, note_layers=False)
         session.addWidget(self.options)
-        session.addWidget(self.board)
+        session.addWidget(self.board_view)
         self.rate_box = QWidget()
         rating_row = row()
         self.rate_box.setLayout(rating_row)
@@ -309,7 +310,7 @@ class Transitions(Page):
         self.pause_button.hide()
         self.stop_button.setText("Cancel")
         self.options.show()
-        self.board.show()
+        self.board_view.show()
         self.beats.hide()
         self.rating_visibility(False)
         opening = self.shapes[0]
@@ -409,14 +410,14 @@ class Transitions(Page):
                 self.click.stop()
             self.pause_button.setText("Resume")
             self.title.setText("Progression paused")
-            self.board.hide()
+            self.board_view.hide()
             self.beats.hide()
             self.detail.clear()
         else:
             self.started += monotonic() - self.paused
             self.paused = None
             self.pause_button.setText("Pause")
-            self.board.show()
+            self.board_view.show()
             self.beats.show()
             self.timer.start()
             self.tick(redraw=True)
@@ -428,7 +429,7 @@ class Transitions(Page):
         self.detail.setText(f"Rate the change from {pair.before.name} to {pair.after.name}.")
         self.pause_button.hide()
         self.audio_status.hide()
-        self.board.hide()
+        self.board_view.hide()
         self.options.hide()
         self.beats.hide()
         self.rating_visibility(True)

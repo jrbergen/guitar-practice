@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -34,13 +35,31 @@ from .geometry import GAUGES, INLAYS, SCALE, Viewport, cell, edge, hit, point, s
 from .music import FRETS, STANDARD, STRINGS, Position, Tuning
 from .scaling import UIScale
 
+ORANGE = "#f4ab58"
+CYAN = "#8cd9d2"
+
 
 @dataclass(frozen=True)
 class Marker:
     label: str = ""
-    color: str = "#f4ab58"
+    color: str = ORANGE
     finger: bool = False
     note: str = ""
+
+
+MUTED_MARKER = Marker("X", "#bbb4c3")
+GUESS_MARKER = Marker("?", "#c2aaff")
+Legend = tuple[tuple[Marker, str], ...]
+CHORD_LEGEND: Legend = (
+    (Marker(), "Root note"),
+    (Marker(color=CYAN), "Other chord note"),
+    (MUTED_MARKER, "Skip string"),
+)
+NOTE_LEGEND: Legend = (
+    (Marker(), "Answer"),
+    (Marker(color=CYAN), "Prompt note"),
+    (GUESS_MARKER, "Your guess"),
+)
 
 
 @dataclass(frozen=True)
@@ -91,7 +110,7 @@ def chord_markers(voicing: Voicing, tuning: Tuning) -> tuple[dict[Position, Mark
         root = pitch % 12 == voicing.chord.root
         markers[pos] = Marker(
             stop.finger if pos.fret else "O",
-            "#f4ab58" if root else "#8cd9d2",
+            ORANGE if root else CYAN,
             bool(pos.fret),
             voicing.chord.tone_name(pitch % 12),
         )
@@ -446,30 +465,38 @@ class Fretboard(QWidget):
             b = self.barre
             p1, p2 = Position(b.low_string, b.fret), Position(b.high_string, b.fret)
             r = view.marker_radius(p1, self.ui_scale.pixels(15))
-            painter.setPen(
-                QPen(QColor("#8cd9d2"), 2 * r, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            )
+            painter.setPen(QPen(QColor(CYAN), 2 * r, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawLine(self._at(*point(p1, True)), self._at(*point(p2, True)))
         for pos, marker in self.markers.items():
             if self.minimum <= pos.fret <= self.maximum:
                 self._marker(painter, pos, marker)
         for string in self.muted:
             if self.minimum == 0:
-                self._marker(painter, Position(string, 0), Marker("X", "#bbb4c3"))
+                self._marker(painter, Position(string, 0), MUTED_MARKER)
             else:
                 x = cell(self.minimum)[0] - 15
-                self._text(
+                radius = min(
+                    self.ui_scale.pixels(8),
+                    view.marker_radius(Position(string, self.minimum)),
+                )
+                self._draw_marker(
                     painter,
                     self._at(x, string_y(string, x)),
-                    "X",
-                    ink,
-                    min(text_px(12), lane_text),
-                    True,
+                    radius,
+                    MUTED_MARKER,
                 )
 
     def _marker(self, painter: QPainter, pos: Position, marker: Marker) -> None:
         at = self._at(*point(pos, marker.finger))
         r = self.viewport.marker_radius(pos, self.ui_scale.pixels(15))
+        self._draw_marker(painter, at, r, marker)
+        if marker.note and self.show_marker_notes:
+            x, y = point(pos, marker.finger)
+            size = max(6, min(self.ui_scale.text_pixels(10), round(r * 1.55)))
+            caption = self._at(x - (r + size * 0.9) / self.viewport.scales[0], y)
+            self._text(painter, caption, marker.note, QColor("#fff2df"), size, True)
+
+    def _draw_marker(self, painter: QPainter, at: QPointF, r: float, marker: Marker) -> None:
         painter.setPen(QPen(QColor("#211a21"), 1))
         painter.setBrush(QColor(marker.color))
         painter.drawEllipse(at, r, r)
@@ -477,11 +504,6 @@ class Fretboard(QWidget):
             ratio = self.ui_scale.font / 100
             size = max(6, min(round(r * 1.6), round(r * 1.22 * ratio)))
             self._text(painter, at, marker.label, QColor("#211a21"), size, True)
-        if marker.note and self.show_marker_notes:
-            x, y = point(pos, marker.finger)
-            size = max(6, min(self.ui_scale.text_pixels(10), round(r * 1.55)))
-            caption = self._at(x - (r + size * 0.9) / self.viewport.scales[0], y)
-            self._text(painter, caption, marker.note, QColor("#fff2df"), size, True)
 
     @staticmethod
     def _text(
@@ -500,6 +522,37 @@ class Fretboard(QWidget):
             Qt.AlignmentFlag.AlignCenter,
             text,
         )
+
+
+class FretboardView(QWidget):
+    """Keep the marker legend at the bottom right, clear of the drawing."""
+
+    def __init__(self, entries: Legend) -> None:
+        super().__init__()
+        self.board = Fretboard()
+        self.legend = QLabel()
+        self.legend.setObjectName("muted")
+        self.legend.setAccessibleName("Fretboard marker legend")
+        self.legend.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.legend.setTextFormat(Qt.TextFormat.RichText)
+        self.legend.setWordWrap(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(self.board)
+        layout.addWidget(self.legend)
+        self.set_legend(entries)
+
+    def set_legend(self, entries: Legend) -> None:
+        items = []
+        for marker, description in entries:
+            symbol = escape(marker.label) if marker.label else "•"
+            caption = escape(description).replace(" ", "&nbsp;")
+            items.append(
+                f'<span style="color: #211a21; background-color: {marker.color}; font-weight: bold;">'
+                f"&nbsp;{symbol}&nbsp;</span>&nbsp;{caption}"
+            )
+        self.legend.setText(" &nbsp; ".join(items))
 
 
 class LandmarkImage(QWidget):

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from .chords import CATEGORIES, Chord, Voicing, grouped_chords
-from .fretboard import Fretboard, Marker
+from .fretboard import CHORD_LEGEND, CYAN, ORANGE, FretboardView, Marker
 from .music import FLATS, INTERVALS, SCALES, SHARPS, Position, frequency, positions
 from .widgets import (
     BoardOptions,
@@ -28,6 +28,16 @@ from .widgets import (
     panel,
     row,
 )
+
+
+EXPLORER_LEGENDS = {
+    "Inspect": ((Marker(), "Selected note"),),
+    "All occurrences": ((Marker(), "Matching notes"),),
+    "Octave relationships": ((Marker(), "Same pitch"), (Marker(color=CYAN), "Other octaves")),
+    "Interval": ((Marker(), "Root note"), (Marker(color=CYAN), "Interval notes")),
+    "Scale": ((Marker(), "Root note"), (Marker(color=CYAN), "Other scale notes")),
+    "Chord shape": CHORD_LEGEND,
+}
 
 
 class Explorer(Page):
@@ -63,10 +73,11 @@ class Explorer(Page):
         markers_row = row(self.roots, self.tones)
         markers_row.addStretch()
         controls.addLayout(markers_row)
-        self.board = Fretboard()
+        self.board_view = FretboardView(EXPLORER_LEGENDS[self.mode.currentText()])
+        self.board = self.board_view.board
         self.options = BoardOptions(self.board)
         self.content.addWidget(self.options)
-        self.content.addWidget(self.board)
+        self.content.addWidget(self.board_view)
         info, description = panel()
         self.content.addWidget(info)
         self.detail = label(style="section", wrap=True)
@@ -112,6 +123,7 @@ class Explorer(Page):
 
     def refresh(self) -> None:
         mode = self.mode.currentText()
+        self.board_view.set_legend(EXPLORER_LEGENDS[mode])
         for widget, visible in (
             (self.interval, mode == "Interval"),
             (self.scale, mode == "Scale"),
@@ -146,11 +158,11 @@ class Explorer(Page):
         descriptions = {
             "Inspect": "Each fret raises the open string by one semitone. Twelve semitones make one octave.",
             "All occurrences": f"Every {self.root.currentText()} shares a pitch class. Octaves and strings can differ.",
-            "Octave relationships": "Amber marks the same pitch as the selected position. Teal marks the same note in other octaves.",
+            "Octave relationships": "Octave equivalents share a note name and differ in pitch.",
             "Interval": f"{self.interval.currentText()} spans {self.interval.currentIndex()} semitones. "
-            "Teal marks the interval above the root, repeated in each available octave.",
+            "The interval is shown in each available octave.",
             "Scale": f"The {self.scale.currentText().lower()} pattern repeats on every octave. "
-            "Start from an amber root and follow the notes in pitch order.",
+            "Start from the root and follow the notes in pitch order.",
         }
         markers: dict[Position, Marker] = {}
         for pos in positions():
@@ -170,7 +182,7 @@ class Explorer(Page):
             if (is_root and self.roots.isChecked()) or (is_tone and self.tones.isChecked()):
                 markers[pos] = Marker(
                     "O" if not pos.fret else "",
-                    "#f4ab58" if is_root else "#8cd9d2",
+                    ORANGE if is_root else CYAN,
                     note=tuning.name_of(value, False),
                 )
         self.board.display(markers)
@@ -214,12 +226,13 @@ class ChordLibrary(Page):
         form.addRow("Voicing", self.primary)
         form.addRow("Compare", self.compare)
         layout.addLayout(form)
-        self.board = Fretboard()
+        self.board_view = FretboardView(CHORD_LEGEND)
+        self.board = self.board_view.board
         self.board.show_marker_notes = True
         self.options = BoardOptions(self.board)
         self.options.marker_notes.setChecked(True)
         layout.addWidget(self.options)
-        layout.addWidget(self.board)
+        layout.addWidget(self.board_view)
         self.details = ChordDetails()
         layout.addWidget(self.details)
         self.comparison, comparison_layout = panel()

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFormLayout, QGridLayout, QLineEdit, QProgressBar,
 from .chord_sets import CHORD_SETS
 from .chords import BEGINNER, CATEGORIES, Chord, Voicing, grouped_chords
 from .exercises import Card, Config, Kind, STAGES, generate, hand_finger
-from .fretboard import Fretboard, Marker
+from .fretboard import CHORD_LEGEND, CYAN, GUESS_MARKER, NOTE_LEGEND, FretboardView, Legend, Marker
 from .learning import Rating, select
 from .scaling import UIScale
 from .music import FRETS, SHARPS, STRINGS, Position, parse_note
@@ -54,7 +54,7 @@ def shortcut(widget: QWidget, key: str, action) -> QShortcut:
 
 
 class Flashcards(Page, Generic[T]):
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, legend: Legend) -> None:
         super().__init__()
         self.store = store
         self.settings = Preferences()
@@ -89,10 +89,11 @@ class Flashcards(Page, Generic[T]):
         self.interaction_layout = QVBoxLayout(self.interaction)
         self.interaction_layout.setContentsMargins(0, 0, 0, 0)
         self.session_layout.addWidget(self.interaction)
-        self.board = Fretboard()
+        self.board_view = FretboardView(legend)
+        self.board = self.board_view.board
         self.options = BoardOptions(self.board, note_layers=False)
         self.interaction_layout.addWidget(self.options)
-        self.interaction_layout.addWidget(self.board)
+        self.interaction_layout.addWidget(self.board_view)
         self.feedback = label(style="status", wrap=True)
         self.interaction_layout.addWidget(self.feedback)
         self.reveal_button = button("Reveal answer  ·  Space", True)
@@ -278,7 +279,7 @@ class Flashcards(Page, Generic[T]):
 
 class NotePractice(Flashcards[Card]):
     def __init__(self, store: Store) -> None:
-        super().__init__(store)
+        super().__init__(store, NOTE_LEGEND)
         self.config = Config()
         self.checked: bool | None = None
         self.selected: set[Position] = set()
@@ -479,7 +480,7 @@ class NotePractice(Flashcards[Card]):
         self.text.clear()
         self.pitch_choices.setCurrentIndex(0)
         self.focus_card()
-        self.board.display({card.source: Marker("", "#8cd9d2")} if card.source else {})
+        self.board.display({card.source: Marker(color=CYAN)} if card.source else {})
         if not identify:
             self.feedback.setText(
                 "Try it on your guitar. You can also mark positions here and press Enter to check."
@@ -515,9 +516,9 @@ class NotePractice(Flashcards[Card]):
             if self.current.kind != Kind.EVERY:
                 self.selected.clear()
             self.selected.add(pos)
-        markers = {pos: Marker("?", "#c2aaff") for pos in self.selected}
+        markers = {pos: GUESS_MARKER for pos in self.selected}
         if self.current.source is not None:
-            markers.setdefault(self.current.source, Marker("", "#8cd9d2"))
+            markers.setdefault(self.current.source, Marker(color=CYAN))
         self.board.display(markers)
         self.feedback.setText(f"{len(self.selected)} selected · Enter to check")
 
@@ -567,7 +568,7 @@ class NotePractice(Flashcards[Card]):
                 + (f" · finger {finger}" if finger and finger != "O" else "")
             )
         if card.source is not None:
-            markers.setdefault(card.source, Marker("", "#8cd9d2"))
+            markers.setdefault(card.source, Marker(color=CYAN))
         for pos in self.selected - set(card.answer):
             markers.setdefault(pos, Marker("×", "#ec8790"))
         self.board.display(markers)
@@ -616,7 +617,7 @@ class ChordCard:
 
 class ChordPractice(Flashcards[ChordCard]):
     def __init__(self, store: Store) -> None:
-        super().__init__(store)
+        super().__init__(store, CHORD_LEGEND)
         self.guided = False
         setup = QVBoxLayout(self.setup)
         setup.setContentsMargins(0, 0, 0, 0)
@@ -827,7 +828,7 @@ class ChordPractice(Flashcards[ChordCard]):
             self.next_button.setText("Finish round" if self.i == len(self.cards) - 1 else "Next chord")
             self.show_voicings()
             return
-        for widget in (self.voicing_pick, self.board, self.options, self.details):
+        for widget in (self.voicing_pick, self.board_view, self.options, self.details):
             widget.hide()
 
     def show_answer(self) -> None:
@@ -842,7 +843,7 @@ class ChordPractice(Flashcards[ChordCard]):
             frets = " ".join("X" if stop.fret is None else str(stop.fret) for stop in shape.stops)
             self.voicing_pick.addItem(f"{'Recommended · ' if i == 0 else ''}{shape.name}  [{frets}]")
         self.voicing_pick.blockSignals(False)
-        for widget in (self.voicing_pick, self.board, self.options, self.details):
+        for widget in (self.voicing_pick, self.board_view, self.options, self.details):
             widget.show()
         self.voicing_pick.setVisible(len(card.shapes) > 1)
         self.show_voicing(0)
