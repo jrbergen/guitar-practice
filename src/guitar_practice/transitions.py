@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt, QUrl
-from PySide6.QtMultimedia import QSoundEffect
+from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
 from PySide6.QtWidgets import QFormLayout, QLineEdit, QVBoxLayout, QWidget
 
 from .chords import Chord, Voicing, grouped_chords
@@ -64,21 +64,36 @@ class Metronome:
         self.sounds: list[QSoundEffect] = []
         for i, hz in enumerate((880, 1320)):
             file = Path(self.directory.name) / f"beat-{i}.wav"
-            rate = 22050
+            rate = 48000
+            samples = round(rate * 0.11)
             frames = b"".join(
-                pack("<h", int(14000 * sin(tau * hz * t / rate) * (1 - t / 760) ** 2))
-                for t in range(760)
+                pack("<h", int(21000 * sin(tau * hz * t / rate) * (1 - t / samples) ** 2))
+                for t in range(samples)
             )
             with wave.open(str(file), "wb") as audio:
                 audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
                 audio.writeframes(frames)
             sound = QSoundEffect(parent)
             sound.setSource(QUrl.fromLocalFile(str(file)))
-            sound.setVolume(0.45)
+            sound.setVolume(0.65)
             self.sounds.append(sound)
 
     def play(self, accent: bool) -> None:
         self.sounds[int(accent)].play()
+
+    def stop(self) -> None:
+        for sound in self.sounds:
+            sound.stop()
+
+    def status_message(self) -> str:
+        if QMediaDevices.defaultAudioOutput().isNull():
+            return "The metronome has no audio output device."
+        states = {sound.status() for sound in self.sounds}
+        if QSoundEffect.Status.Error in states:
+            return "The metronome couldn't load its sounds."
+        if QSoundEffect.Status.Loading in states:
+            return "Loading the metronome…"
+        return ""
 
 
 def normalized(symbol: str) -> str:
@@ -109,7 +124,8 @@ class Transitions(Page):
         self.shapes: list[Voicing] = []
         self.pairs: list[Pair] = []
         self.rated: list[Attempt] = []
-        self.started = self.active_seconds = 0.0
+        self.started: float | None = None
+        self.active_seconds = 0.0
         self.paused: float | None = None
         self.last_beat = -1
         self.click: Metronome | None = None
@@ -159,6 +175,7 @@ class Transitions(Page):
         session = QVBoxLayout(self.session)
         session.setContentsMargins(0, 0, 0, 0)
         self.counter = label(style="muted")
+        self.play_button = button("Start", True)
         self.pause_button = button("Pause")
         self.stop_button = button("End set")
         top = row(self.counter)
@@ -168,8 +185,13 @@ class Transitions(Page):
         session.addLayout(top)
         self.title = label(style="question", wrap=True)
         self.detail = label(style="muted", wrap=True)
+        self.audio_status = label(style="status", wrap=True)
         session.addWidget(self.title)
         session.addWidget(self.detail)
+        session.addWidget(self.audio_status)
+        ready_actions = row(self.play_button)
+        ready_actions.addStretch()
+        session.addLayout(ready_actions)
         self.beats = label(style="metric")
         session.addWidget(self.beats)
         self.board = Fretboard()
@@ -190,20 +212,23 @@ class Transitions(Page):
             rating_row.addWidget(control)
         rating_row.addStretch()
         session.addWidget(self.rate_box)
+        session.addStretch()
         self.session.hide()
         self.content.addStretch()
         self.timer = QTimer(self)
         self.timer.setInterval(22)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
-        self.start_button.clicked.connect(self.begin)
+        self.start_button.clicked.connect(self.prepare)
+        self.play_button.clicked.connect(self.begin)
         self.pause_button.clicked.connect(self.toggle_pause)
         self.stop_button.clicked.connect(self.finish)
-        shortcut(self.session, "Escape", self.toggle_pause)
-        shortcut(self.session, "Space", self.toggle_pause)
+        shortcut(self.session, "Escape", self.cancel_or_pause)
+        shortcut(self.session, "Space", self.start_or_pause)
         shortcut(
             self.session,
             "Return",
-            lambda: self.rate(Rating.GOOD) if self.active_seconds else self.toggle_pause(),
+            lambda: self.rate(Rating.GOOD) if self.active_seconds else self.start_or_pause(),
         )
 
     def preferences(self, settings: Preferences) -> None:
@@ -231,7 +256,7 @@ class Transitions(Page):
                 return Pair(by_key[left], by_key[right])
         return None
 
-    def begin(self) -> None:
+    def prepare(self) -> None:
         tuning = self.settings.tuning
         available = grouped_chords(tuning)
         preset = self.preset.currentText()
@@ -270,33 +295,74 @@ class Transitions(Page):
             return
         if self.metronome.isChecked() and self.click is None:
             self.click = Metronome(self)
+            for sound in self.click.sounds:
+                sound.statusChanged.connect(self.update_audio_status)
         self.rated = []
+        self.started = None
         self.active_seconds = 0
         self.last_beat = -1
         self.paused = None
         self.setup.hide()
         self.session.show()
         self.status.clear()
-        self.pause_button.show()
-        self.pause_button.setText("Pause")
+        self.play_button.show()
+        self.pause_button.hide()
+        self.stop_button.setText("Cancel")
         self.options.show()
         self.board.show()
-        self.beats.show()
+        self.beats.hide()
         self.rating_visibility(False)
+        opening = self.shapes[0]
+        self.counter.setText(f"{self.tempo.value()} BPM")
+        self.title.setText("Ready to play")
+        self.detail.setText(f"First chord · {opening.chord.symbol}")
+        self.board.chord(opening, tuning)
+        focus_shape(self.options, opening)
+        self.update_audio_status()
+        self.play_button.setFocus()
+
+    def update_audio_status(self) -> None:
+        message = self.click.status_message() if self.metronome.isChecked() and self.click else ""
+        self.audio_status.setText(message)
+        self.audio_status.setVisible(bool(message))
+
+    def begin(self) -> None:
+        if not self.shapes or self.started is not None:
+            return
+        self.play_button.hide()
+        self.pause_button.setText("Pause")
+        self.pause_button.show()
+        self.stop_button.setText("End set")
+        self.beats.show()
         self.session.setFocus()
         self.started = monotonic()
         self.timer.start()
         self.tick()
+
+    def start_or_pause(self) -> None:
+        if self.started is None:
+            self.begin()
+        else:
+            self.toggle_pause()
+
+    def cancel_or_pause(self) -> None:
+        if self.started is None:
+            self.finish()
+        else:
+            self.toggle_pause()
 
     def rating_visibility(self, visible: bool) -> None:
         self.rate_box.setVisible(visible)
         for binding in self.rating_keys:
             binding.setEnabled(visible)
 
-    def tick(self) -> None:
+    def tick(self, *, redraw: bool = False) -> None:
+        if self.started is None or self.paused is not None or self.active_seconds:
+            return
         seconds = monotonic() - self.started
         beat = int(seconds * self.tempo.value() / 60)
-        if beat == self.last_beat:
+        new_beat = beat != self.last_beat
+        if not new_beat and not redraw:
             return
         per_chord = self.hold.value() + self.gap.value()
         total_chords = len(self.shapes) * self.repeat.value()
@@ -330,15 +396,17 @@ class Transitions(Page):
         self.board.chord(to_show, self.settings.tuning)
         if phase in (0, self.hold.value()) or self.last_beat == 0:
             focus_shape(self.options, to_show)
-        if self.metronome.isChecked() and self.click is not None:
+        if new_beat and self.metronome.isChecked() and self.click is not None:
             self.click.play(phase == 0)
 
     def toggle_pause(self) -> None:
-        if not self.shapes or self.active_seconds:
+        if self.started is None or self.active_seconds:
             return
         if self.paused is None:
             self.paused = monotonic()
             self.timer.stop()
+            if self.click is not None:
+                self.click.stop()
             self.pause_button.setText("Resume")
             self.title.setText("Progression paused")
             self.board.hide()
@@ -347,12 +415,11 @@ class Transitions(Page):
         else:
             self.started += monotonic() - self.paused
             self.paused = None
-            self.last_beat = -1
             self.pause_button.setText("Pause")
             self.board.show()
             self.beats.show()
             self.timer.start()
-            self.tick()
+            self.tick(redraw=True)
 
     def prompt_rating(self) -> None:
         pair = self.pairs[len(self.rated)]
@@ -360,6 +427,7 @@ class Transitions(Page):
         self.counter.setText(f"Transition {len(self.rated) + 1} of {len(self.pairs)}")
         self.detail.setText(f"Rate the change from {pair.before.name} to {pair.after.name}.")
         self.pause_button.hide()
+        self.audio_status.hide()
         self.board.hide()
         self.options.hide()
         self.beats.hide()
@@ -380,19 +448,22 @@ class Transitions(Page):
 
     def finish(self) -> None:
         self.timer.stop()
-        if self.shapes:
+        if self.click is not None:
+            self.click.stop()
+        if self.started is not None:
             elapsed = self.active_seconds or max(
                 0, (self.paused if self.paused is not None else monotonic()) - self.started
             )
             self.store.record(self.settings.tuning.key, tuple(self.rated), elapsed)
             self.status.setText(f"Set ended · {len(self.rated)} of {len(self.pairs)} transitions rated.")
         self.shapes.clear()
+        self.started = None
         self.paused = None
         self.active_seconds = 0
         self.session.hide()
         self.setup.show()
 
     def hideEvent(self, event: object) -> None:
-        if self.shapes and self.paused is None and not self.active_seconds:
+        if self.started is not None and self.paused is None and not self.active_seconds:
             self.toggle_pause()
         super().hideEvent(event)

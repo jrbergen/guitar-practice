@@ -454,6 +454,8 @@ class NotePractice(Flashcards[Card]):
             time(),
             Random(),
         )
+        if not self.options.has_user_region:
+            self.options.set_region(self.config.minimum, self.config.maximum)
         self.begin(cards, self.config.limit)
 
     def last_question(self) -> None:
@@ -469,12 +471,22 @@ class NotePractice(Flashcards[Card]):
         self.octave_choice.setVisible(card.octave)
         self.text.clear()
         self.pitch_choices.setCurrentIndex(0)
-        self.options.set_region(self.config.minimum, max(self.config.minimum, self.config.maximum))
+        self.focus_card()
         self.board.display({card.source: Marker("", "#8cd9d2")} if card.source else {})
         if not identify:
             self.feedback.setText(
                 "Try it on your guitar. You can also mark positions here and press Enter to check."
             )
+
+    def focus_card(self, reveal: bool = False) -> None:
+        card = self.current
+        frets = [pos.fret for pos in card.answer]
+        if not reveal and card.kind != Kind.EVERY:
+            first, last = self.options.partial_range
+            frets = [min(frets, key=lambda fret: max(first - fret, fret - last, 0))]
+        if card.source is not None:
+            frets.append(card.source.fret)
+        self.options.fit_frets(frets)
 
     def enter(self) -> None:
         if not self.revealed and self.paused_at is None:
@@ -534,6 +546,7 @@ class NotePractice(Flashcards[Card]):
         card = self.current
         tuning = self.settings.tuning
         self.entry.hide()
+        self.focus_card(reveal=True)
         markers = {}
         descriptions = []
         for pos in card.answer:

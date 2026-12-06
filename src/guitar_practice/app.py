@@ -105,6 +105,9 @@ class Settings(Page):
         self.reference.setSingleStep(0.5)
         self.reference.setValue(value.reference)
         self.reference.setSuffix(" Hz")
+        self.reference.setToolTip(
+            "The pitch of concert A4. Changing the guitar's tuning changes the open strings."
+        )
         self.theme = combo(("Dark", "Light"), value.theme)
         self.orientation = combo(
             ("Horizontal", "Vertical"), "Vertical" if value.vertical else "Horizontal"

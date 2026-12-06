@@ -69,9 +69,9 @@ class Viewport:
         width_fit = (along - 22) / (right - left)
         height_fit = (across - 18) / (half * 2)
         scale = max(0.01, min(width_fit, height_fit))
-        # An enlarged crop gives the fingers space while conserving relative fret spacing.
+        # Use the horizontal window for fret spacing even when its height limits the neck width.
         zoom = (self.minimum, self.maximum) != (0, FRETS)
-        along_scale = min(width_fit, scale * 2.45) if zoom else scale
+        along_scale = min(width_fit, scale * 2.45) if zoom or not self.vertical else scale
         return max(0.01, along_scale), scale
 
     def project(self, x: float, y: float) -> tuple[float, float]:

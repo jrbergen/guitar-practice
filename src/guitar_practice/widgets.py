@@ -103,6 +103,7 @@ def apply_theme(app: QApplication, theme: str, scale: UIScale) -> None:
         }}
         QPushButton#nav:checked {{ background: {hover}; color: {accent}; border-color: {border}; }}
         QPushButton#nav:hover {{ background: {hover}; }}
+        QPushButton#viewToggle:checked {{ background: {hover}; color: {accent}; border-color: {accent}; }}
         QCheckBox {{ spacing: {px(7)}px; padding: {px(3)}px 0; }}
         QCheckBox::indicator {{ width: {px(13)}px; height: {px(13)}px; }}
         QHeaderView::section {{ background: {panel}; border: 0; padding: {px(7)}px; }}
@@ -205,15 +206,16 @@ class BoardOptions(QWidget):
     def __init__(self, board: Fretboard, note_layers: bool = True) -> None:
         super().__init__()
         self.board = board
+        self.partial_range = (0, 5)
+        self.has_user_region = False
         self.a, self.b = spin(0, FRETS, 0), spin(0, FRETS, FRETS)
         self.a.setAccessibleName("First visible fret")
         self.b.setAccessibleName("Last visible fret")
         self.notes = check("All notes")
         self.marker_notes = check("Marker notes")
-        self.orientation = combo(("Horizontal", "Vertical"))
-        self.orientation.setAccessibleName("Fretboard orientation")
-        self.perspective = combo(("Player view", "Front view"))
-        self.perspective.setAccessibleName("Fretboard perspective")
+        self.orientation = self._toggle("Horizontal", "Switch between horizontal and vertical view")
+        self.perspective = self._toggle("Player view", "Switch between player and front view")
+        self.full = self._toggle("Full neck", "Switch between the full neck and a fret range")
         self.string_labels = check("Strings", True)
         self.fret_labels = check("Frets", True)
         layout = QVBoxLayout(self)
@@ -221,8 +223,7 @@ class BoardOptions(QWidget):
         first = row(
             label("Visible frets"), self.a, label("to"), self.b, self.orientation, self.perspective
         )
-        full = button("Full neck")
-        first.addWidget(full)
+        first.addWidget(self.full)
         first.addStretch()
         layout.addLayout(first)
         layers = row(self.string_labels, self.fret_labels)
@@ -234,40 +235,85 @@ class BoardOptions(QWidget):
             self.marker_notes.hide()
         layers.addStretch()
         layout.addLayout(layers)
-        self.a.valueChanged.connect(self._region)
-        self.b.valueChanged.connect(self._region)
-        full.clicked.connect(lambda: self.set_region(0, FRETS))
-        self.orientation.currentIndexChanged.connect(self._view)
-        self.perspective.currentIndexChanged.connect(self._view)
+        self.set_region(board.minimum, board.maximum)
+        self.sync()
+        self.a.valueChanged.connect(self._edit_region)
+        self.b.valueChanged.connect(self._edit_region)
+        self.full.toggled.connect(self._toggle_full)
+        self.orientation.toggled.connect(self._view)
+        self.perspective.toggled.connect(self._view)
         for option in (self.notes, self.marker_notes, self.string_labels, self.fret_labels):
             option.toggled.connect(self._layers)
 
-    def _region(self) -> None:
-        if self.a.value() > self.b.value():
-            if self.sender() is self.a:
-                self.b.setValue(self.a.value())
-            else:
-                self.a.setValue(self.b.value())
-        self.board.region(self.a.value(), self.b.value())
+    @staticmethod
+    def _toggle(text: str, tooltip: str) -> QPushButton:
+        control = button(text)
+        control.setObjectName("viewToggle")
+        control.setCheckable(True)
+        control.setToolTip(tooltip)
+        return control
+
+    def _edit_region(self) -> None:
+        first, last = self.a.value(), self.b.value()
+        if first > last:
+            first = last = first if self.sender() is self.a else last
+        self.has_user_region = True
+        self.set_region(first, last)
+
+    def _toggle_full(self, full: bool) -> None:
+        self.has_user_region = True
+        self._show_region(*((0, FRETS) if full else self.partial_range))
 
     def set_region(self, first: int, last: int) -> None:
+        full = (first, last) == (0, FRETS)
+        if not full:
+            self.partial_range = (first, last)
+        self.full.blockSignals(True)
+        self.full.setChecked(full)
+        self.full.blockSignals(False)
+        self._show_region(first, last)
+
+    def fit_frets(self, frets: Iterable[int]) -> None:
+        if self.full.isChecked():
+            return
+        first, last = self.partial_range
+        needed = tuple(frets)
+        if needed:
+            low, high = min(needed), max(needed)
+            span = max(last - first, high - low)
+            first = min(max(first, high - span), low)
+            last = first + span
+        self._show_region(first, last)
+
+    def _show_region(self, first: int, last: int) -> None:
         for widget, value in ((self.a, first), (self.b, last)):
             widget.blockSignals(True)
             widget.setValue(value)
             widget.blockSignals(False)
-        self._region()
+        self.board.region(first, last)
 
     def _view(self) -> None:
         self.board.configure(
             self.board.tuning,
-            self.orientation.currentIndex() == 1,
-            self.perspective.currentIndex() == 0,
+            self.orientation.isChecked(),
+            not self.perspective.isChecked(),
             self.board.photo,
         )
+        self._view_labels()
 
     def sync(self) -> None:
-        self.orientation.setCurrentIndex(int(self.board.vertical))
-        self.perspective.setCurrentIndex(int(not self.board.player))
+        for control, checked in (
+            (self.orientation, self.board.vertical),
+            (self.perspective, not self.board.player),
+        ):
+            control.blockSignals(True)
+            control.setChecked(checked)
+            control.blockSignals(False)
+        self._view_labels()
+
+    def _view_labels(self) -> None:
+        self.orientation.setText("Vertical" if self.orientation.isChecked() else "Horizontal")
+        self.perspective.setText("Front view" if self.perspective.isChecked() else "Player view")
 
     def _layers(self) -> None:
         self.board.show_notes = self.notes.isChecked()

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from guitar_practice.app import MainWindow, load_preferences
 from guitar_practice.chords import Chord, grouped_chords
+from guitar_practice.exercises import Card, Kind
 from guitar_practice.fretboard import Photo, chord_markers
 from guitar_practice.geometry import point, string_y, wire
 from guitar_practice.learning import Rating
@@ -103,21 +104,53 @@ def test_click_to_submit_position_and_keep_execution_separate(application, windo
     assert not store.position_history(STANDARD.key, "Execution")[pos][0]["correct"]
 
 
-def test_progression_timing_and_transition_tracking(application, window):
+def test_progression_timing_and_transition_tracking(application, window, monkeypatch):
+    class TestMetronome:
+        sounds = ()
+
+        def __init__(self):
+            self.clicks = []
+            self.stops = 0
+
+        def status_message(self):
+            return ""
+
+        def play(self, accent):
+            self.clicks.append(accent)
+
+        def stop(self):
+            self.stops += 1
+
     widget, store = window
     widget.show_page(3)
     page = widget.pages[3]
+    metronome = TestMetronome()
+    monkeypatch.setattr("guitar_practice.transitions.Metronome", lambda parent: metronome)
     assert resolve(["Db", "F#"], grouped_chords(STANDARD)) == [Chord(1, "major"), Chord(6, "major")]
     page.repeat.setValue(1)
     page.tempo.setValue(120)
     page.hold.setValue(1)
     page.gap.setValue(1)
-    page.begin()
+    page.metronome.setChecked(True)
+    page.start_button.click()
+    assert page.title.text() == "Ready to play"
+    assert page.play_button.isVisible() and not page.timer.isActive()
+    page.tick()
+    assert metronome.clicks == []
+    page.stop_button.click()
+    assert store.daily_time() == {}
+    page.start_button.click()
+    page.play_button.click()
     application.processEvents()
     assert page.title.text() == "E"
+    assert metronome.clicks == [True]
     page.started = monotonic() - 0.55
     page.tick()
     assert page.title.text() == "Change to A"
+    assert metronome.clicks == [True, False]
+    page.toggle_pause()
+    page.toggle_pause()
+    assert metronome.clicks == [True, False]
     page.started = monotonic() - 3
     page.tick()
     assert page.title.text() == "E → A"
@@ -126,6 +159,40 @@ def test_progression_timing_and_transition_tracking(application, window):
     assert len(rows) == 1
     assert rows[0]["label"] == "E → A" and rows[0]["accuracy"] == 0
     assert sum(store.daily_time().values()) == pytest.approx(1.5)
+
+
+def test_note_practice_keeps_the_chosen_neck_view_across_cards(application, window):
+    widget, _ = window
+    widget.show_page(1)
+    page = widget.pages[1]
+    options = page.options
+    notes = [Position(6, fret) for fret in (5, 6, 18, 7)]
+    cards = [Card(Kind.IDENTIFY, "Name the note.", (p,), STANDARD.pitch(p), source=p) for p in notes]
+
+    def region():
+        return options.a.value(), options.b.value()
+
+    page.begin(cards, 0)
+    options.a.setValue(4)
+    options.b.setValue(8)
+    assert region() == (4, 8)
+    options.full.click()
+    assert options.full.isChecked() and region() == (0, 24)
+    page.reveal()
+    page.rate(Rating.GOOD)
+    assert options.full.isChecked() and region() == (0, 24)
+    options.full.click()
+    assert not options.full.isChecked() and region() == (4, 8)
+    options.orientation.click()
+    options.perspective.click()
+    assert page.board.vertical and not page.board.player
+    assert options.orientation.text() == "Vertical" and options.perspective.text() == "Front view"
+    page.reveal()
+    page.rate(Rating.GOOD)
+    assert region() == (14, 18)
+    page.reveal()
+    page.rate(Rating.GOOD)
+    assert region() == (4, 8) and page.board.vertical and not page.board.player
 
 
 def test_reconfigure_theme_tuning_and_explorer_click(application, window):

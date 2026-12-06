@@ -26,6 +26,10 @@ Under **Settings → Display**, **Master UI scale** adjusts controls, spacing, d
 
 Pick any stage in **Note practice** or customize its strings, fret range and question types. Use Space to reveal, Enter to submit or continue, 1–4 to rate, and Escape to pause. F11 toggles full screen. In **Chord practice**, pick a category and reveal the recommended voicing or compare alternatives. In **Chord transitions**, follow the beat counter and rate each directed transition independently when the set ends. **Statistics** offers separate heatmaps for identification, location recall and physical execution.
 
+In **Chord transitions**, **Start progression** opens a preview. Press **Start** when your guitar is ready. In **Note practice**, the full-neck toggle keeps the full neck visible across cards. A custom fret range follows you between cards and temporarily shifts when the current note falls outside it.
+
+**A4 reference** controls the frequency of concert A. Changing to E♭ standard lowers each open string by a semitone and leaves the A4 reference at its selected frequency.
+
 The **Fretboard explorer** supports click-to-inspect notes, pitch-class matches, octaves, intervals and scales. The **Chord library** includes shape comparison, diagrams, technique and TAB. Settings apply to all sections. An optional local photograph can be calibrated with four landmarks in a straight-on image: the low and high strings at the nut and at the 24th fret. The app maps the same vector overlays onto the calibrated fretboard. For a strongly angled, curved or distorted photo, use the vector view.
 
 ## Design

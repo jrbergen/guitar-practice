@@ -4,6 +4,16 @@ from guitar_practice.geometry import INLAYS, SCALE, Viewport, cell, edge, hit, p
 from guitar_practice.music import Position, positions
 
 
+def test_horizontal_full_neck_uses_wide_viewport_to_space_high_frets():
+    view = Viewport(1400, 300, 0, 24)
+    along, across = view.scales
+    assert along > across
+    pos = Position(2, 24)
+    x, y = view.project(*point(pos))
+    assert 0 < x < view.width and 0 < y < view.height
+    assert hit(*view.unproject(x, y), 0, 24) == pos
+
+
 def test_instrument_geometry_uses_equal_tempered_spacing_and_neck_taper():
     assert wire(0) == 0
     assert wire(12) == SCALE / 2
