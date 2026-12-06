@@ -1,0 +1,19 @@
+[project]
+name = "guitar-practice"
+version = "0.1.0"
+description = "Offline electric guitar practice for the Ibanez GRG170DX-BKN"
+requires-python = ">=3.11,<3.15"
+dependencies = ["PySide6-Essentials>=6.8,<7", "PySide6-Addons>=6.8,<7"]
+
+[project.gui-scripts]
+guitar-practice = "guitar_practice.app:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

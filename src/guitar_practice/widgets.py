@@ -1,0 +1,373 @@
+"""Shared Qt composition, theme and chord notation widgets."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .chords import Voicing
+from .fretboard import Fretboard, Photo
+from .music import FRETS, STANDARD, Tuning
+
+
+@dataclass(frozen=True)
+class Preferences:
+    tuning: Tuning = STANDARD
+    reference: float = 440
+    theme: str = "Dark"
+    vertical: bool = False
+    player: bool = True
+    photo: Photo | None = None
+
+    def apply_to(self, board: Fretboard, photo: bool = True) -> None:
+        board.configure(self.tuning, self.vertical, self.player, self.photo if photo else None)
+
+
+def apply_theme(app: QApplication, theme: str) -> None:
+    app.setStyle("Fusion")
+    dark = theme == "Dark"
+    bg, panel, field, border, text, dim, accent, hover = (
+        ("#15171c", "#1d2027", "#191c22", "#363b46", "#f0ecea", "#b3b0bb", "#ffba72", "#30333d")
+        if dark
+        else ("#f1ede8", "#fffdfa", "#f8f4ef", "#d9d0c8", "#251e23", "#655b63", "#a84d14", "#f0e2d5")
+    )
+    palette = QPalette()
+    for role, value in {
+        QPalette.ColorRole.Window: bg,
+        QPalette.ColorRole.Base: field,
+        QPalette.ColorRole.AlternateBase: panel,
+        QPalette.ColorRole.Button: panel,
+        QPalette.ColorRole.Mid: border,
+        QPalette.ColorRole.WindowText: text,
+        QPalette.ColorRole.Text: text,
+        QPalette.ColorRole.ButtonText: text,
+        QPalette.ColorRole.Highlight: accent,
+        QPalette.ColorRole.HighlightedText: bg,
+        QPalette.ColorRole.PlaceholderText: dim,
+    }.items():
+        palette.setColor(role, QColor(value))
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(dim))
+    app.setPalette(palette)
+    app.setFont(QFont("Inter", 10))
+    app.setStyleSheet(f"""
+        QWidget {{ color: {text}; }}
+        QMainWindow, QDialog {{ background: {bg}; }}
+        QScrollArea {{ background: transparent; border: 0; }}
+        QFrame#sidebar, QFrame#panel {{ background: {panel}; border: 1px solid {border}; border-radius: 12px; }}
+        QLabel#brand {{ font-size: 19px; font-weight: 750; }}
+        QLabel#title {{ font-size: 29px; font-weight: 750; }}
+        QLabel#question {{ font-size: 32px; font-weight: 730; }}
+        QLabel#section {{ font-size: 16px; font-weight: 700; }}
+        QLabel#metric {{ font-size: 27px; font-weight: 740; color: {accent}; }}
+        QLabel#muted {{ color: {dim}; }}
+        QLabel#status {{ color: {accent}; }}
+        QPushButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
+            background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 6px 9px;
+            selection-background-color: {hover}; selection-color: {text};
+        }}
+        QPushButton {{ padding: 8px 13px; font-weight: 600; }}
+        QPushButton:hover, QComboBox:hover {{ background: {hover}; }}
+        QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+            border: 1px solid {accent};
+        }}
+        QPushButton:disabled {{ color: {dim}; }}
+        QPushButton#primary {{ background: {accent}; color: {"#251710" if dark else "#ffffff"}; border-color: {accent}; }}
+        QPushButton#primary:hover {{ background: {"#ffd19d" if dark else "#863807"}; }}
+        QPushButton#nav {{ text-align: left; background: transparent; border-color: transparent; padding: 10px 12px; }}
+        QPushButton#nav:checked {{ background: {hover}; color: {accent}; border-color: {border}; }}
+        QPushButton#nav:hover {{ background: {hover}; }}
+        QCheckBox {{ spacing: 7px; padding: 3px 0; }}
+        QHeaderView::section {{ background: {panel}; border: 0; padding: 7px; }}
+        QTableWidget {{ background: {field}; alternate-background-color: {panel}; gridline-color: {border}; border: 0; }}
+        QProgressBar {{ border: 0; background: {border}; border-radius: 3px; height: 6px; }}
+        QProgressBar::chunk {{ background: {accent}; border-radius: 3px; }}
+        QToolTip {{ background: {panel}; color: {text}; border: 1px solid {border}; padding: 4px; }}
+    """)
+
+
+def label(text: str = "", style: str = "", wrap: bool = False) -> QLabel:
+    widget = QLabel(text)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setObjectName(style)
+    widget.setWordWrap(wrap)
+    return widget
+
+
+def button(text: str, primary: bool = False) -> QPushButton:
+    widget = QPushButton(text)
+    widget.setObjectName("primary" if primary else "")
+    return widget
+
+
+def combo(items: Iterable[str], current: str = "") -> QComboBox:
+    widget = QComboBox()
+    widget.addItems(list(items))
+    if current:
+        widget.setCurrentText(current)
+    return widget
+
+
+def spin(minimum: int, maximum: int, value: int, suffix: str = "") -> QSpinBox:
+    widget = QSpinBox()
+    widget.setRange(minimum, maximum)
+    widget.setValue(value)
+    widget.setSuffix(suffix)
+    return widget
+
+
+def check(text: str, checked: bool = False) -> QCheckBox:
+    widget = QCheckBox(text)
+    widget.setChecked(checked)
+    return widget
+
+
+def row(*widgets: QWidget) -> QHBoxLayout:
+    layout = QHBoxLayout()
+    layout.setSpacing(9)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return layout
+
+
+def panel() -> tuple[QFrame, QVBoxLayout]:
+    frame = QFrame()
+    frame.setObjectName("panel")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(15, 13, 15, 13)
+    layout.setSpacing(9)
+    return frame, layout
+
+
+class Page(QScrollArea):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.body = QWidget()
+        self.body.setAutoFillBackground(False)
+        self.content = QVBoxLayout(self.body)
+        self.content.setContentsMargins(2, 2, 10, 8)
+        self.content.setSpacing(14)
+        self.setWidget(self.body)
+
+    def preferences(self, settings: Preferences) -> None:
+        pass
+
+    def refresh(self) -> None:
+        pass
+
+
+class BoardOptions(QWidget):
+    """Local viewport and layer controls for an instrument view."""
+
+    def __init__(self, board: Fretboard, note_layers: bool = True) -> None:
+        super().__init__()
+        self.board = board
+        self.a, self.b = spin(0, FRETS, 0), spin(0, FRETS, FRETS)
+        self.a.setAccessibleName("First visible fret")
+        self.b.setAccessibleName("Last visible fret")
+        self.notes = check("All notes")
+        self.marker_notes = check("Marker notes")
+        self.orientation = combo(("Horizontal", "Vertical"))
+        self.orientation.setAccessibleName("Fretboard orientation")
+        self.perspective = combo(("Player view", "Front view"))
+        self.perspective.setAccessibleName("Fretboard perspective")
+        self.string_labels = check("Strings", True)
+        self.fret_labels = check("Frets", True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        first = row(
+            label("Visible frets"), self.a, label("to"), self.b, self.orientation, self.perspective
+        )
+        full = button("Full neck")
+        first.addWidget(full)
+        first.addStretch()
+        layout.addLayout(first)
+        layers = row(self.string_labels, self.fret_labels)
+        if note_layers:
+            layers.addWidget(self.notes)
+            layers.addWidget(self.marker_notes)
+        else:
+            self.notes.hide()
+            self.marker_notes.hide()
+        layers.addStretch()
+        layout.addLayout(layers)
+        self.a.valueChanged.connect(self._region)
+        self.b.valueChanged.connect(self._region)
+        full.clicked.connect(lambda: self.set_region(0, FRETS))
+        self.orientation.currentIndexChanged.connect(self._view)
+        self.perspective.currentIndexChanged.connect(self._view)
+        for option in (self.notes, self.marker_notes, self.string_labels, self.fret_labels):
+            option.toggled.connect(self._layers)
+
+    def _region(self) -> None:
+        if self.a.value() > self.b.value():
+            if self.sender() is self.a:
+                self.b.setValue(self.a.value())
+            else:
+                self.a.setValue(self.b.value())
+        self.board.region(self.a.value(), self.b.value())
+
+    def set_region(self, first: int, last: int) -> None:
+        for widget, value in ((self.a, first), (self.b, last)):
+            widget.blockSignals(True)
+            widget.setValue(value)
+            widget.blockSignals(False)
+        self._region()
+
+    def _view(self) -> None:
+        self.board.configure(
+            self.board.tuning,
+            self.orientation.currentIndex() == 1,
+            self.perspective.currentIndex() == 0,
+            self.board.photo,
+        )
+
+    def sync(self) -> None:
+        self.orientation.setCurrentIndex(int(self.board.vertical))
+        self.perspective.setCurrentIndex(int(not self.board.player))
+
+    def _layers(self) -> None:
+        self.board.show_notes = self.notes.isChecked()
+        self.board.show_marker_notes = self.marker_notes.isChecked()
+        self.board.show_strings = self.string_labels.isChecked()
+        self.board.show_frets = self.fret_labels.isChecked()
+        self.board.update()
+
+
+def focus_shape(options: BoardOptions, voicing: Voicing) -> None:
+    frets = [p.fret for p in voicing.played if p.fret]
+    first = min(frets, default=1)
+    last = max(frets, default=4)
+    options.set_region(
+        0 if first <= 4 or any(p.fret == 0 for p in voicing.played) else first - 1,
+        min(FRETS, max(4, last + 1)),
+    )
+
+
+class ChordDiagram(QWidget):
+    """Conventional vertical chord diagram with evenly spaced frets."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.voicing: Voicing | None = None
+        self.setMinimumSize(142, 138)
+        self.setMaximumWidth(185)
+        self.setAccessibleName("Chord diagram")
+
+    def paintEvent(self, event: object) -> None:
+        if self.voicing is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink = self.palette().text().color()
+        accent = self.palette().highlight().color()
+        bg = self.palette().base().color()
+        chord = self.voicing
+        frets = [p.fret for p in chord.played if p.fret]
+        first = min(frets, default=1)
+        first = 1 if first <= 2 else first
+        rows = max(4, max(frets, default=4) - first + 1)
+        step = 18
+        left = (self.width() - 5 * step) / 2
+        top = 27.0
+        bottom = top + rows * step
+        for i in range(6):
+            painter.setPen(QPen(ink, 1))
+            x = left + i * step
+            painter.drawLine(QPointF(x, top), QPointF(x, bottom))
+        for i in range(rows + 1):
+            y = top + i * step
+            painter.setPen(QPen(ink, 3 if i == 0 and first == 1 else 1))
+            painter.drawLine(QPointF(left, y), QPointF(left + 5 * step, y))
+        if first > 1:
+            painter.drawText(QRectF(0, top, left - 4, step), Qt.AlignmentFlag.AlignCenter, str(first))
+        if chord.barre:
+            b = chord.barre
+            y = top + (b.fret - first + 0.5) * step
+            painter.setPen(QPen(accent, 13, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(
+                QPointF(left + (6 - b.low_string) * step, y),
+                QPointF(left + (6 - b.high_string) * step, y),
+            )
+        for stop in chord.stops:
+            x = left + (6 - stop.string) * step
+            if stop.fret:
+                y = top + (stop.fret - first + 0.5) * step
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(accent)
+                painter.drawEllipse(QPointF(x, y), 7, 7)
+                painter.setPen(bg)
+                painter.drawText(QRectF(x - 8, y - 9, 16, 18), Qt.AlignmentFlag.AlignCenter, stop.finger)
+            else:
+                painter.setPen(ink)
+                painter.drawText(
+                    QRectF(x - 8, top - 22, 16, 18),
+                    Qt.AlignmentFlag.AlignCenter,
+                    "X" if stop.fret is None else "O",
+                )
+
+
+class ChordDetails(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.diagram = ChordDiagram()
+        self.technique = label(style="muted", wrap=True)
+        self.notes = label(wrap=True)
+        self.strum = label(wrap=True)
+        self.tab = label()
+        self.tab.setFont(QFont("monospace", 10))
+        details = QVBoxLayout()
+        details.addWidget(self.notes)
+        details.addWidget(self.strum)
+        details.addWidget(self.technique)
+        details.addStretch()
+        layout = row(self.diagram, self.tab)
+        layout.addLayout(details, 1)
+        self.setLayout(layout)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+
+    def show_shape(self, shape: Voicing, tuning: Tuning) -> None:
+        self.diagram.voicing = shape
+        self.diagram.update()
+        chord = shape.chord
+        notes = "  ·  ".join(
+            f"{chord.tone_name((chord.root + interval) % 12)} ({degree})"
+            for interval, degree in chord.tones
+        )
+        self.notes.setText(f"Root {chord.root_name}   |   {notes}")
+        sounding = ", ".join(str(stop.string) for stop in shape.stops if stop.fret is not None)
+        muted = ", ".join(str(stop.string) for stop in shape.stops if stop.fret is None)
+        b = shape.barre
+        barre = (
+            f"   ·   Finger {b.finger} barre, fret {b.fret}, strings {b.low_string}–{b.high_string}"
+            if b
+            else ""
+        )
+        self.strum.setText(
+            f"Play strings {sounding}" + (f"   ·   Mute {muted}" if muted else "") + barre
+        )
+        self.technique.setText(shape.technique)
+        self.tab.setText(
+            "\n".join(
+                f"{tuning.string_name(stop.string, False):<2} {line[2:]}"
+                for stop, line in zip(reversed(shape.stops), shape.tab.splitlines(), strict=True)
+            )
+        )

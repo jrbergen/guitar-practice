@@ -1,0 +1,39 @@
+# Guitar Practice
+
+A desktop trainer for learning the full fretboard of an Ibanez GRG170DX-BKN. Practice uses active recall on a physical guitar and records manual performance ratings. Note-name answers can also be checked by the app.
+
+## Run locally
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the project directory.
+
+```sh
+uv sync --locked
+uv run --no-sync guitar-practice
+```
+
+Dependency installation needs access to a package index. Once installed, the app works offline. On KDE/Wayland, Qt uses the desktop platform automatically. If you need to choose explicitly, set `QT_QPA_PLATFORM=wayland` or `QT_QPA_PLATFORM=xcb` before launch. The project uses Qt Widgets, SQLite and Python's standard library for portable behavior on Linux and Windows.
+
+```sh
+QT_QPA_PLATFORM=offscreen uv run --no-sync pytest
+QT_QPA_PLATFORM=offscreen uv run --no-sync guitar-practice --smoke-test
+```
+
+On Windows PowerShell, set `$env:QT_QPA_PLATFORM = 'offscreen'` before the test commands. Run the application without that environment variable for normal use. Set `GUITAR_PRACTICE_DB` to an absolute file path to use a separate SQLite profile. By default, data lives in Qt's per-user application data location.
+
+## Practice
+
+Pick any stage in **Note practice** or customize its strings, fret range and question types. Use Space to reveal, Enter to submit or continue, 1–4 to rate, and Escape to pause. F11 toggles full screen. In **Chord practice**, pick a category and reveal the recommended voicing or compare alternatives. In **Chord transitions**, follow the beat counter and rate each directed transition independently when the set ends. **Statistics** offers separate heatmaps for identification, location recall and physical execution.
+
+The **Fretboard explorer** supports click-to-inspect notes, pitch-class matches, octaves, intervals and scales. The **Chord library** includes shape comparison, diagrams, technique and TAB. Settings apply to all sections. An optional local photograph can be calibrated with four landmarks in a straight-on image: the low and high strings at the nut and at the 24th fret. The app maps the same vector overlays onto the calibrated fretboard. For a strongly angled, curved or distorted photo, use the vector view.
+
+## Design
+
+- `music` owns pitch, tuning and fretboard positions. Positions use conventional string numbers 6 through 1 from bass to treble. MIDI and equal temperament drive pitch and frequency.
+- `exercises` builds deterministic candidate pools from the tuning and constraints. The UI records answer checking and self-rated playing as distinct skills. An audio detector could supply an observation at the answer-checking boundary in a future release.
+- `chords` combines curated open shapes with movable templates. It validates every displayed shape against the active tuning, including root, inversion, interval completeness and finger/barre consistency. A custom tuning can have fewer available chords if no supported template fits.
+- `learning` uses rating-based interval scheduling. Again schedules 10 minutes, Hard uses at least one day and a 1.2× interval, Good starts at one day then grows by 2.2×, and Easy starts at three days then grows by 3.2×. Review intervals are capped at 180 days. The adaptive queue interleaves due, unseen and consolidation cards in a repeating sequence (due, new, consolidation, due, new) while drawing from available categories if a lane is empty. Candidates appear once before the queue repeats. Note cards are eligible for review when either recall or execution is due.
+- `store` records attempts, per-skill review state and shared practice-duration groups in SQLite. Practice date summaries use local days. Tuning is part of review and position identity.
+- `geometry` owns reversible fretboard coordinates and photo calibration. `fretboard` uses QPainter vectors for the instrument and overlays. Qt pages in `practice`, `reference` and `progress` share that renderer.
+- The vector instrument follows the published 648 mm scale, 24 frets, 43–58 mm neck taper and sharktooth layout. The body and headstock are stylized. Exact fret spacing follows the 12-tone equal-tempered scale. [Ibanez GRG170DX specifications](https://www.ibanez.com/asia/products/detail/grg170dx_2y_05.html)
+
+PySide6 and Shiboken are available under LGPLv3/GPLv3 or a Qt commercial license. The project uses the installed Qt bindings and includes no bundled guitar photographs, fonts or third-party media. [Qt for Python licensing](https://doc.qt.io/qtforpython-6/licenses.html)

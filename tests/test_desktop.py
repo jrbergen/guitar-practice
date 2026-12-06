@@ -1,0 +1,182 @@
+import os
+from time import monotonic
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from guitar_practice.app import MainWindow, load_preferences
+from guitar_practice.chords import Chord, grouped_chords
+from guitar_practice.fretboard import Photo, chord_markers
+from guitar_practice.geometry import point, string_y, wire
+from guitar_practice.learning import Rating
+from guitar_practice.music import STANDARD, Position
+from guitar_practice.store import Store
+from guitar_practice.transitions import resolve
+
+
+@pytest.fixture(scope="module")
+def application():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture()
+def window(application):
+    store = Store(":memory:")
+    widget = MainWindow(store)
+    widget.show()
+    application.processEvents()
+    yield widget, store
+    widget.close()
+    application.processEvents()
+    store.close()
+
+
+def test_keyboard_note_round_and_stats_persist(application, window):
+    widget, store = window
+    widget.show_page(1)
+    page = widget.pages[1]
+    page.stage.setCurrentText("Open strings")
+    page.size.setValue(1)
+    page.order.setCurrentText("Sequential")
+    page.start_round()
+    application.processEvents()
+    assert page.current.source == Position(6, 0)
+    page.text.setFocus()
+    QTest.keyClicks(page.text, "E")
+    QTest.keyClick(page.text, Qt.Key.Key_Return)
+    application.processEvents()
+    assert page.revealed and page.checked
+    QTest.keyClick(page.session, Qt.Key.Key_4)
+    application.processEvents()
+    rows = store.attempts()
+    assert len(rows) == 1 and rows[0]["correct"]
+    assert not page.cards
+    widget.show_page(6)
+    statistics = widget.pages[6]
+    assert Position(6, 0) in statistics.history
+    assert "100% correct" in statistics.inspect_text.text()
+
+
+def test_space_pause_and_closing_a_round(application, window):
+    widget, store = window
+    widget.show_page(2)
+    page = widget.pages[2]
+    page.size.setValue(1)
+    page.order.setCurrentText("Sequential")
+    page.start_round()
+    application.processEvents()
+    QTest.keyClick(page.session, Qt.Key.Key_Escape)
+    assert page.paused_at is not None
+    QTest.keyClick(page.session, Qt.Key.Key_Return)
+    assert page.paused_at is None
+    QTest.keyClick(page.session, Qt.Key.Key_Space)
+    application.processEvents()
+    assert page.revealed and page.details.isVisible()
+    assert page.board.markers
+    page.rate(Rating.GOOD)
+    assert {r["skill"] for r in store.proficiency(STANDARD.key)} == {"Chord", "Voicing"}
+
+
+def test_click_to_submit_position_and_keep_execution_separate(application, window):
+    widget, store = window
+    widget.show_page(1)
+    page = widget.pages[1]
+    page.stage.setCurrentText("Open strings")
+    next(iter(page.kinds.values())).setChecked(False)
+    page.size.setValue(1)
+    page.order.setCurrentText("Sequential")
+    page.start_round()
+    application.processEvents()
+    pos = page.current.answer[0]
+    at = QPointF(*page.board.viewport.project(*point(pos))).toPoint()
+    QTest.mouseClick(page.board, Qt.MouseButton.LeftButton, pos=at)
+    QTest.keyClick(page.session, Qt.Key.Key_Return)
+    assert page.checked
+    page.rate(Rating.HARD)
+    assert store.position_history(STANDARD.key, "Location recall")[pos][0]["correct"]
+    assert not store.position_history(STANDARD.key, "Execution")[pos][0]["correct"]
+
+
+def test_progression_timing_and_transition_tracking(application, window):
+    widget, store = window
+    widget.show_page(3)
+    page = widget.pages[3]
+    assert resolve(["Db", "F#"], grouped_chords(STANDARD)) == [Chord(1, "major"), Chord(6, "major")]
+    page.repeat.setValue(1)
+    page.tempo.setValue(120)
+    page.hold.setValue(1)
+    page.gap.setValue(1)
+    page.begin()
+    application.processEvents()
+    assert page.title.text() == "E"
+    page.started = monotonic() - 0.55
+    page.tick()
+    assert page.title.text() == "Change to A"
+    page.started = monotonic() - 3
+    page.tick()
+    assert page.title.text() == "E → A"
+    page.rate(Rating.AGAIN)
+    rows = store.proficiency(STANDARD.key)
+    assert len(rows) == 1
+    assert rows[0]["label"] == "E → A" and rows[0]["accuracy"] == 0
+    assert sum(store.daily_time().values()) == pytest.approx(1.5)
+
+
+def test_reconfigure_theme_tuning_and_explorer_click(application, window):
+    widget, store = window
+    widget.show_page(7)
+    settings = widget.pages[7]
+    settings.tuning.setCurrentText("Custom")
+    settings.custom.setText("D2 A2 D3 G3 B3 E4")
+    settings.orientation.setCurrentText("Vertical")
+    settings.theme.setCurrentText("Light")
+    settings.reference.setValue(432)
+    settings.apply()
+    persisted = load_preferences(store)
+    assert persisted.tuning.pitches[0] == 38
+    assert persisted.vertical and persisted.theme == "Light"
+    widget.show_page(4)
+    application.processEvents()
+    explorer = widget.pages[4]
+    expected = Position(6, 12)
+    at = QPointF(*explorer.board.viewport.project(*point(expected))).toPoint()
+    QTest.mouseClick(explorer.board, Qt.MouseButton.LeftButton, pos=at)
+    assert explorer.selected == expected
+    assert "D3" in explorer.detail.text() and "Fret 12" in explorer.detail.text()
+
+
+def test_chord_overlay_fingers_barre_and_photo_calibration(application, window, tmp_path):
+    widget, _ = window
+    widget.show_page(5)
+    library = widget.pages[5]
+    library.search.setText("F")
+    items = [library.list.item(i) for i in range(library.list.count())]
+    library.list.setCurrentItem(next(item for item in items if item.text() == "F"))
+    shape = library.primary.currentData()
+    assert shape.barre
+    markers, mute = chord_markers(shape, STANDARD)
+    assert all(
+        marker.finger and marker.label in ("1", "2", "3", "4", "T") for marker in markers.values()
+    )
+    assert mute == tuple(s.string for s in shape.stops if s.fret is None)
+    application.processEvents()
+    assert not library.board.grab().isNull()
+
+    image = QImage(800, 200, QImage.Format.Format_RGB32)
+    image.fill(QColor("#884422"))
+    path = tmp_path / "local-photo.png"
+    assert image.save(str(path))
+    photo = Photo(str(path), ((0.1, 0.41), (0.85, 0.3), (0.85, 0.67), (0.1, 0.60)))
+    photo_image, transform = photo.image_and_transform()
+    assert photo_image.width() == 800
+    nut = transform.map(QPointF(80, 82))
+    last = transform.map(QPointF(680, 134))
+    assert (nut.x(), nut.y()) == pytest.approx((0, string_y(6, 0)), abs=1e-8)
+    assert (last.x(), last.y()) == pytest.approx((wire(24), string_y(1, wire(24))), abs=1e-8)
+    library.board.configure(STANDARD, False, True, photo)
+    assert not library.board.grab().isNull()

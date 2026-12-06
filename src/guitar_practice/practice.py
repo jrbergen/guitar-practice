@@ -1,0 +1,731 @@
+"""Note and chord flashcard sessions with manual execution ratings."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from random import Random
+from time import monotonic, time
+from typing import Generic, TypeVar
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QFormLayout, QGridLayout, QLineEdit, QProgressBar, QVBoxLayout, QWidget
+
+from .chords import BEGINNER, CATEGORIES, Chord, Voicing, grouped_chords
+from .exercises import Card, Config, Kind, STAGES, generate, hand_finger
+from .fretboard import Fretboard, Marker
+from .learning import Rating, select
+from .music import FRETS, SHARPS, STRINGS, Position, parse_note
+from .store import Attempt, Store
+from .widgets import (
+    BoardOptions,
+    ChordDetails,
+    Page,
+    Preferences,
+    button,
+    check,
+    combo,
+    focus_shape,
+    label,
+    panel,
+    row,
+    spin,
+)
+
+T = TypeVar("T")
+ORDERS = ("Adaptive", "Random", "Sequential")
+RATINGS = ("Again", "Hard", "Good", "Easy")
+RATING_HINTS = (
+    "I could not remember or play it.",
+    "I remembered it with considerable effort.",
+    "I played it correctly.",
+    "I played it correctly and immediately.",
+)
+
+
+def shortcut(widget: QWidget, key: str, action) -> QShortcut:
+    binding = QShortcut(QKeySequence(key), widget)
+    binding.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+    binding.setAutoRepeat(False)
+    binding.activated.connect(action)
+    return binding
+
+
+class Flashcards(Page, Generic[T]):
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self.store = store
+        self.settings = Preferences()
+        self.cards: list[T] = []
+        self.i = 0
+        self.limit = 0
+        self.revealed = False
+        self.paused_at: float | None = None
+        self.started_at = self.response = 0.0
+        self.session = QWidget()
+        self.session.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.session_layout = QVBoxLayout(self.session)
+        self.session_layout.setContentsMargins(0, 0, 0, 0)
+        self.content.addWidget(self.session)
+        self.session.hide()
+        self.counter = label(style="muted")
+        self.clock = label(style="status")
+        self.pause_button = button("Pause")
+        self.end_button = button("End round")
+        heading = row(self.counter, self.clock)
+        heading.addStretch()
+        heading.addWidget(self.pause_button)
+        heading.addWidget(self.end_button)
+        self.session_layout.addLayout(heading)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(5)
+        self.session_layout.addWidget(self.progress)
+        self.question = label(style="question", wrap=True)
+        self.session_layout.addWidget(self.question)
+        self.interaction = QWidget()
+        self.interaction_layout = QVBoxLayout(self.interaction)
+        self.interaction_layout.setContentsMargins(0, 0, 0, 0)
+        self.session_layout.addWidget(self.interaction)
+        self.board = Fretboard()
+        self.options = BoardOptions(self.board, note_layers=False)
+        self.interaction_layout.addWidget(self.options)
+        self.interaction_layout.addWidget(self.board)
+        self.feedback = label(style="status", wrap=True)
+        self.interaction_layout.addWidget(self.feedback)
+        self.reveal_button = button("Reveal answer  ·  Space", True)
+        reveal_row = row(self.reveal_button)
+        reveal_row.addStretch()
+        self.interaction_layout.addLayout(reveal_row)
+        self.rating_box = QWidget()
+        rating_row = row()
+        rating_row.setContentsMargins(0, 0, 0, 0)
+        self.rating_box.setLayout(rating_row)
+        self.rating_keys: list[QShortcut] = []
+        for rating, name, hint in zip(Rating, RATINGS, RATING_HINTS, strict=True):
+            control = button(f"{rating.value}  {name}", rating == Rating.GOOD)
+            control.setToolTip(hint)
+            control.clicked.connect(lambda checked=False, answer=rating: self.rate(answer))
+            rating_row.addWidget(control)
+            self.rating_keys.append(
+                shortcut(self.session, str(rating.value), lambda answer=rating: self.rate(answer))
+            )
+        rating_row.addStretch()
+        self.interaction_layout.addWidget(self.rating_box)
+        self.space_key = shortcut(self.session, "Space", self.reveal)
+        self.enter_key = shortcut(self.session, "Return", self.enter)
+        self.keypad_enter = shortcut(self.session, "Enter", self.enter)
+        shortcut(self.session, "Escape", self.pause)
+        self.reveal_button.clicked.connect(self.reveal)
+        self.pause_button.clicked.connect(self.pause)
+        self.end_button.clicked.connect(self.finish)
+        self.timer = QTimer(self)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.tick)
+        self.status = label(style="status", wrap=True)
+        self.content.addWidget(self.status)
+        self.setup = QWidget()
+        self.content.insertWidget(0, self.setup)
+        self.content.addStretch()
+
+    @property
+    def current(self) -> T:
+        return self.cards[self.i]
+
+    def preferences(self, settings: Preferences) -> None:
+        if self.cards and settings.tuning != self.settings.tuning:
+            self.finish()
+        self.settings = settings
+        settings.apply_to(self.board)
+        self.options.sync()
+
+    def begin(self, cards: list[T], limit: int) -> None:
+        if not cards:
+            self.status.setText("No exercises match these choices. Adjust the filters and try again.")
+            return
+        self.limit = limit
+        self.cards, self.i = cards, 0
+        self.progress.setRange(0, len(cards))
+        self.setup.hide()
+        self.status.clear()
+        self.session.show()
+        self.next_card()
+
+    def next_card(self) -> None:
+        self.revealed = False
+        self.paused_at = None
+        self.started_at = monotonic()
+        self.response = 0
+        self.interaction.show()
+        self.rating_box.hide()
+        for binding in self.rating_keys:
+            binding.setEnabled(False)
+        self.space_key.setEnabled(True)
+        self.clock.clear()
+        self.pause_button.setText("Pause")
+        self.reveal_button.show()
+        self.feedback.clear()
+        self.progress.setValue(self.i)
+        self.counter.setText(f"Card {self.i + 1} of {len(self.cards)}")
+        self.show_front()
+        self.session.setFocus()
+        self.timer.start()
+        self.tick()
+
+    def tick(self) -> None:
+        if self.limit and not self.revealed and self.paused_at is None:
+            remaining = self.limit - self.elapsed()
+            self.clock.setText(f"{max(0, int(remaining + .999))} s")
+            if remaining <= 0:
+                self.reveal(timed_out=True)
+
+    def elapsed(self) -> float:
+        return (self.paused_at if self.paused_at is not None else monotonic()) - self.started_at
+
+    def reveal(self, *, timed_out: bool = False) -> None:
+        if not self.cards or self.revealed or self.paused_at is not None:
+            return
+        self.revealed = True
+        self.response = self.elapsed()
+        self.timer.stop()
+        self.space_key.setEnabled(False)
+        self.clock.setText("Time up" if timed_out else f"{self.response:.1f} s")
+        self.reveal_button.hide()
+        self.show_answer()
+        self.rating_box.show()
+        for binding in self.rating_keys:
+            binding.setEnabled(True)
+        self.session.setFocus()
+
+    def enter(self) -> None:
+        if self.paused_at is not None:
+            self.pause()
+        elif self.revealed:
+            self.rate(Rating.GOOD)
+        else:
+            self.reveal()
+
+    def rate(self, rating: Rating) -> None:
+        if not self.cards or not self.revealed or self.paused_at is not None:
+            return
+        self.store.record(self.settings.tuning.key, self.observations(rating), self.elapsed())
+        self.i += 1
+        if self.i >= len(self.cards):
+            self.finish()
+        else:
+            self.next_card()
+
+    def pause(self) -> None:
+        if not self.cards:
+            return
+        if self.paused_at is None:
+            self.paused_at = monotonic()
+            self.timer.stop()
+            self.interaction.hide()
+            self.question.setText("Practice paused")
+            self.pause_button.setText("Resume")
+            self.clock.clear()
+            self.session.setFocus()
+        else:
+            self.started_at += monotonic() - self.paused_at
+            self.paused_at = None
+            self.last_question()
+            self.interaction.show()
+            self.pause_button.setText("Pause")
+            self.session.setFocus()
+            self.timer.start()
+            self.tick()
+
+    def hideEvent(self, event: object) -> None:
+        if self.cards and self.paused_at is None:
+            self.pause()
+        super().hideEvent(event)
+
+    def finish(self) -> None:
+        self.timer.stop()
+        if self.i < len(self.cards):
+            self.store.record(self.settings.tuning.key, (), self.elapsed())
+        self.status.setText(f"Round ended · {self.i} of {len(self.cards)} cards rated.")
+        self.cards.clear()
+        self.paused_at = None
+        self.session.hide()
+        self.setup.show()
+
+    def show_front(self) -> None:
+        raise NotImplementedError
+
+    def show_answer(self) -> None:
+        raise NotImplementedError
+
+    def last_question(self) -> None:
+        raise NotImplementedError
+
+    def observations(self, rating: Rating) -> tuple[Attempt, ...]:
+        raise NotImplementedError
+
+
+class NotePractice(Flashcards[Card]):
+    def __init__(self, store: Store) -> None:
+        super().__init__(store)
+        self.config = Config()
+        self.checked: bool | None = None
+        self.selected: set[Position] = set()
+        setup = QVBoxLayout(self.setup)
+        setup.setContentsMargins(0, 0, 0, 0)
+        frame, controls = panel()
+        setup.addWidget(frame)
+        self.stage = combo((*STAGES, "Custom"), "Frets 0–5 · natural notes")
+        self.stage.setAccessibleName("Learning stage")
+        controls.addLayout(row(label("Learning stage"), self.stage))
+        self.strings = {
+            s: check(f"{s} {self.settings.tuning.string_name(s, False)}", True) for s in STRINGS
+        }
+        controls.addLayout(row(label("Strings"), *self.strings.values()))
+        self.minimum, self.maximum = spin(0, FRETS, 0), spin(0, FRETS, 5)
+        self.minimum.setAccessibleName("Minimum fret")
+        self.maximum.setAccessibleName("Maximum fret")
+        self.notes = combo(("Natural", "Accidentals", "Chromatic"))
+        first = row(label("Frets"), self.minimum, label("to"), self.maximum, self.notes)
+        first.addStretch()
+        controls.addLayout(first)
+        self.specific = QLineEdit()
+        self.specific.setPlaceholderText("All matching notes")
+        controls.addLayout(row(label("Specific notes"), self.specific))
+        self.open = check("Include open strings", True)
+        self.octave = check("Require octave")
+        self.alternatives = check("Accept alternate locations", True)
+        controls.addLayout(row(self.open, self.octave, self.alternatives))
+        self.hand = spin(0, FRETS, 0)
+        self.hand.setSpecialValueText("Off")
+        self.hand.setToolTip(
+            "Show a finger number for frets within four fingers of the index-finger fret."
+        )
+        self.hand.setAccessibleName("Index finger fret")
+        controls.addLayout(row(label("Hand position · index fret"), self.hand))
+        kinds = QGridLayout()
+        self.kinds = {kind: check(kind.value) for kind in Kind}
+        for index, control in enumerate(self.kinds.values()):
+            kinds.addWidget(control, index // 2, index % 2)
+        controls.addWidget(label("Exercise types", "section"))
+        controls.addLayout(kinds)
+        self.size = spin(1, 150, 12, " cards")
+        self.size.setAccessibleName("Round size")
+        self.duration = spin(0, 300, 0, " s")
+        self.duration.setSpecialValueText("Untimed")
+        self.duration.setAccessibleName("Time limit per card")
+        self.order = combo(ORDERS)
+        self.order.setAccessibleName("Exercise order")
+        controls.addLayout(row(self.size, self.duration, self.order))
+        start = button("Start note round", True)
+        start.clicked.connect(self.start_round)
+        start_row = row(start)
+        start_row.addStretch()
+        setup.addLayout(start_row)
+        self.stage.currentTextChanged.connect(self.load_stage)
+        for widget in (
+            *self.strings.values(),
+            self.open,
+            self.octave,
+            self.alternatives,
+            *self.kinds.values(),
+        ):
+            widget.toggled.connect(self.mark_custom)
+        for widget in (self.minimum, self.maximum, self.hand):
+            widget.valueChanged.connect(self.mark_custom)
+        self.notes.currentIndexChanged.connect(self.mark_custom)
+        self.specific.textEdited.connect(self.mark_custom)
+        self.stage_loading = False
+        self.load_stage(self.stage.currentText())
+        self.restore()
+
+        self.entry = QWidget()
+        self.text = QLineEdit()
+        self.text.setPlaceholderText("Type a note such as F# or B♭3")
+        self.text.setAccessibleName("Note answer")
+        self.pitch_choices = combo(("Choose a note", *SHARPS))
+        self.pitch_choices.setAccessibleName("Choose a note name")
+        self.octave_choice = spin(-2, 12, 3)
+        self.octave_choice.setAccessibleName("Answer octave")
+        self.submit = button("Check answer")
+        self.entry.setLayout(row(self.text, self.pitch_choices, self.octave_choice, self.submit))
+        self.interaction_layout.insertWidget(2, self.entry)
+        self.submit.clicked.connect(self.check_answer)
+        self.text.returnPressed.connect(self.check_answer)
+        self.board.clicked.connect(self.choose_position)
+
+    def preferences(self, settings: Preferences) -> None:
+        super().preferences(settings)
+        for string, control in self.strings.items():
+            control.setText(f"{string} {settings.tuning.string_name(string, False)}")
+
+    def mark_custom(self) -> None:
+        if not self.stage_loading:
+            self.stage.setCurrentText("Custom")
+
+    def load_stage(self, name: str) -> None:
+        if name not in STAGES:
+            return
+        config = STAGES[name]
+        self.stage_loading = True
+        for string, control in self.strings.items():
+            control.setChecked(string in config.strings)
+        for kind, control in self.kinds.items():
+            control.setChecked(kind in config.kinds)
+        self.minimum.setValue(config.minimum)
+        self.maximum.setValue(config.maximum)
+        self.notes.setCurrentText(config.notes)
+        self.specific.clear()
+        self.open.setChecked(config.include_open)
+        self.octave.setChecked(config.require_octave)
+        self.alternatives.setChecked(config.alternatives)
+        self.hand.setValue(config.hand or 0)
+        self.stage_loading = False
+
+    def restore(self) -> None:
+        saved = self.store.get("note_round")
+        if not isinstance(saved, dict):
+            return
+        self.stage_loading = True
+        self.stage.setCurrentText(saved.get("stage", self.stage.currentText()))
+        for string, control in self.strings.items():
+            control.setChecked(string in saved["strings"])
+        for kind, control in self.kinds.items():
+            control.setChecked(kind.value in saved["kinds"])
+        self.minimum.setValue(saved["minimum"])
+        self.maximum.setValue(saved["maximum"])
+        self.notes.setCurrentText(saved["notes"])
+        self.specific.setText(saved["text"])
+        self.open.setChecked(saved["include_open"])
+        self.octave.setChecked(saved["require_octave"])
+        self.alternatives.setChecked(saved["alternatives"])
+        self.hand.setValue(saved["hand"] or 0)
+        self.size.setValue(saved["size"])
+        self.duration.setValue(saved["limit"])
+        self.order.setCurrentText(saved["order"])
+        self.stage_loading = False
+
+    def start_round(self) -> None:
+        if self.minimum.value() > self.maximum.value():
+            self.status.setText("The last fret must be at or above the first fret.")
+            return
+        text = self.specific.text()
+        try:
+            specific = frozenset(parse_note(s).pitch_class for s in text.replace(",", " ").split())
+        except ValueError as error:
+            self.status.setText(str(error))
+            return
+        self.config = Config(
+            tuple(s for s, w in self.strings.items() if w.isChecked()),
+            self.minimum.value(),
+            self.maximum.value(),
+            self.notes.currentText(),
+            specific,
+            self.open.isChecked(),
+            self.octave.isChecked(),
+            self.alternatives.isChecked(),
+            self.hand.value() or None,
+            self.size.value(),
+            self.duration.value(),
+            self.order.currentText(),
+            tuple(k for k, w in self.kinds.items() if w.isChecked()),
+        )
+        saved = asdict(self.config)
+        del saved["specific"]
+        saved.update(text=text, stage=self.stage.currentText())
+        self.store.settings({"note_round": saved})
+        tuning = self.settings.tuning
+        candidates = generate(tuning, self.config)
+        reviews = self.store.reviews(tuning.key)
+        for card in candidates:
+            recall = reviews.get(card.key)
+            execution = reviews.get(f"execute:{card.key}")
+            if execution is not None and (recall is None or execution.due < recall.due):
+                reviews[card.key] = execution
+        cards = select(
+            [(card.key, card) for card in candidates],
+            self.config.size,
+            self.config.order,
+            reviews,
+            time(),
+            Random(),
+        )
+        self.begin(cards, self.config.limit)
+
+    def last_question(self) -> None:
+        self.question.setText(self.current.prompt)
+
+    def show_front(self) -> None:
+        self.checked = None
+        self.selected.clear()
+        self.last_question()
+        card = self.current
+        identify = card.kind == Kind.IDENTIFY
+        self.entry.setVisible(identify)
+        self.octave_choice.setVisible(card.octave)
+        self.text.clear()
+        self.pitch_choices.setCurrentIndex(0)
+        self.options.set_region(self.config.minimum, max(self.config.minimum, self.config.maximum))
+        self.board.display({card.source: Marker("", "#8cd9d2")} if card.source else {})
+        if not identify:
+            self.feedback.setText(
+                "Try it on your guitar. You can also mark positions here and press Enter to check."
+            )
+
+    def enter(self) -> None:
+        if not self.revealed and self.paused_at is None:
+            self.check_answer()
+        else:
+            super().enter()
+
+    def choose_position(self, pos: Position) -> None:
+        if (
+            not self.cards
+            or self.revealed
+            or self.paused_at is not None
+            or self.current.kind == Kind.IDENTIFY
+        ):
+            return
+        if pos in self.selected:
+            self.selected.remove(pos)
+        else:
+            if self.current.kind != Kind.EVERY:
+                self.selected.clear()
+            self.selected.add(pos)
+        markers = {pos: Marker("?", "#c2aaff") for pos in self.selected}
+        if self.current.source is not None:
+            markers.setdefault(self.current.source, Marker("", "#8cd9d2"))
+        self.board.display(markers)
+        self.feedback.setText(f"{len(self.selected)} selected · Enter to check")
+
+    def check_answer(self) -> None:
+        if not self.cards or self.revealed or self.paused_at is not None:
+            return
+        card = self.current
+        if card.kind == Kind.IDENTIFY:
+            entry = self.text.text().strip()
+            if not entry and self.pitch_choices.currentIndex():
+                entry = self.pitch_choices.currentText()
+                if card.octave:
+                    entry += str(self.octave_choice.value())
+            if entry:
+                try:
+                    parsed = parse_note(entry)
+                    self.checked = (
+                        parsed.midi == card.pitch
+                        if card.octave
+                        else parsed.pitch_class == card.pitch % 12
+                    )
+                except ValueError as error:
+                    self.feedback.setText(str(error))
+                    return
+        elif self.selected:
+            allowed = set(card.answer)
+            self.checked = (
+                self.selected == allowed if card.kind == Kind.EVERY else self.selected <= allowed
+            )
+        self.reveal()
+
+    def show_answer(self) -> None:
+        card = self.current
+        tuning = self.settings.tuning
+        self.entry.hide()
+        markers = {}
+        descriptions = []
+        for pos in card.answer:
+            name = tuning.name_of(tuning.pitch(pos))
+            finger = hand_finger(pos, self.config.hand)
+            markers[pos] = Marker(
+                finger or tuning.name_of(tuning.pitch(pos), False), finger=bool(finger and pos.fret)
+            )
+            descriptions.append(
+                f"{name} · string {pos.string} ({tuning.string_name(pos.string, False)}) · fret {pos.fret}"
+                + (f" · finger {finger}" if finger and finger != "O" else "")
+            )
+        if card.source is not None:
+            markers.setdefault(card.source, Marker("", "#8cd9d2"))
+        for pos in self.selected - set(card.answer):
+            markers.setdefault(pos, Marker("×", "#ec8790"))
+        self.board.display(markers)
+        prefix = "" if self.checked is None else "Correct. " if self.checked else "Answer differed. "
+        suffix = "\nRate your recall. For playing prompts, rate what you played."
+        self.feedback.setText(prefix + "   |   ".join(descriptions) + suffix)
+
+    def observations(self, rating: Rating) -> tuple[Attempt, ...]:
+        card = self.current
+        played = tuple(pos for pos in card.answer if pos in self.selected) or card.answer[:1]
+        if card.kind == Kind.EVERY:
+            played = card.answer
+        correct = rating >= Rating.GOOD if self.checked is None else self.checked
+        recall = rating
+        if self.checked is False:
+            recall = Rating.AGAIN
+        elif self.checked is True:
+            recall = max(rating, Rating.HARD)
+        result = [Attempt(card.key, card.prompt, card.skill, recall, correct, self.response, played)]
+        if card.kind != Kind.IDENTIFY:
+            result.append(
+                Attempt(
+                    f"execute:{card.key}",
+                    card.prompt,
+                    "Execution",
+                    rating,
+                    rating >= Rating.GOOD,
+                    self.response,
+                    played,
+                    False,
+                )
+            )
+        return tuple(result)
+
+
+@dataclass(frozen=True)
+class ChordCard:
+    chord: Chord
+    shapes: tuple[Voicing, ...]
+    specific: bool = False
+
+    @property
+    def key(self) -> str:
+        return f"shape:{self.shapes[0].key}" if self.specific else f"chord:{self.chord.symbol}"
+
+
+class ChordPractice(Flashcards[ChordCard]):
+    def __init__(self, store: Store) -> None:
+        super().__init__(store)
+        setup = QVBoxLayout(self.setup)
+        setup.setContentsMargins(0, 0, 0, 0)
+        frame, controls = panel()
+        setup.addWidget(frame)
+        form = QFormLayout()
+        self.category = combo(("Beginner mix", "All categories", *CATEGORIES))
+        self.size = spin(1, 150, 12)
+        self.limit_control = spin(0, 300, 0, " s")
+        self.limit_control.setSpecialValueText("Untimed")
+        self.order = combo(ORDERS)
+        self.by_shape = check("Prompt for a specific voicing")
+        form.addRow("Chord category", self.category)
+        form.addRow("Cards per round", self.size)
+        form.addRow("Time per card", self.limit_control)
+        form.addRow("Selection", self.order)
+        controls.addLayout(form)
+        controls.addWidget(self.by_shape)
+        start = button("Start chord round", True)
+        start.clicked.connect(self.start_round)
+        start_row = row(start)
+        start_row.addStretch()
+        setup.addLayout(start_row)
+        saved = store.get("chord_round")
+        if isinstance(saved, list) and len(saved) == 5:
+            category, size, limit, order, by_shape = saved
+            self.category.setCurrentText(category)
+            self.size.setValue(size)
+            self.limit_control.setValue(limit)
+            self.order.setCurrentText(order)
+            self.by_shape.setChecked(by_shape)
+        self.voicing_pick = combo(())
+        self.voicing_pick.setAccessibleName("Chord voicing")
+        self.details = ChordDetails()
+        self.interaction_layout.insertWidget(0, self.voicing_pick)
+        self.interaction_layout.insertWidget(3, self.details)
+        self.voicing_pick.currentIndexChanged.connect(self.show_voicing)
+        self.shown: Voicing | None = None
+
+    def start_round(self) -> None:
+        category = self.category.currentText()
+        categories = (
+            BEGINNER
+            if category == "Beginner mix"
+            else CATEGORIES
+            if category == "All categories"
+            else (category,)
+        )
+        tuning = self.settings.tuning
+        restricted = grouped_chords(tuning, categories)
+        library = grouped_chords(tuning)
+        candidates: list[ChordCard] = []
+        for chord, shapes in restricted.items():
+            if self.by_shape.isChecked():
+                candidates.extend(ChordCard(chord, (shape,), True) for shape in shapes)
+            else:
+                extra = tuple(shape for shape in library[chord] if shape not in shapes)
+                candidates.append(ChordCard(chord, shapes + extra))
+        self.store.settings(
+            {
+                "chord_round": [
+                    category,
+                    self.size.value(),
+                    self.limit_control.value(),
+                    self.order.currentText(),
+                    self.by_shape.isChecked(),
+                ]
+            }
+        )
+        cards = select(
+            [(card.key, card) for card in candidates],
+            self.size.value(),
+            self.order.currentText(),
+            self.store.reviews(tuning.key),
+            time(),
+            Random(),
+        )
+        self.begin(cards, self.limit_control.value())
+
+    def last_question(self) -> None:
+        card = self.current
+        shape = card.shapes[0]
+        specific = f" · {shape.name} (fret {min(p.fret for p in shape.played)})" if card.specific else ""
+        self.question.setText(f"Play {card.chord.title}{specific}.")
+
+    def show_front(self) -> None:
+        self.last_question()
+        self.shown = None
+        for widget in (self.voicing_pick, self.board, self.options, self.details):
+            widget.hide()
+
+    def show_answer(self) -> None:
+        card = self.current
+        self.voicing_pick.blockSignals(True)
+        self.voicing_pick.clear()
+        for i, shape in enumerate(card.shapes):
+            frets = " ".join("X" if stop.fret is None else str(stop.fret) for stop in shape.stops)
+            self.voicing_pick.addItem(f"{'Recommended · ' if i == 0 else ''}{shape.name}  [{frets}]")
+        self.voicing_pick.blockSignals(False)
+        for widget in (self.voicing_pick, self.board, self.options, self.details):
+            widget.show()
+        self.voicing_pick.setVisible(len(card.shapes) > 1)
+        self.feedback.setText("Rate how you played the chord you selected.")
+        self.show_voicing(0)
+
+    def show_voicing(self, index: int) -> None:
+        if not self.cards or index < 0:
+            return
+        shape = self.current.shapes[index]
+        self.shown = shape
+        self.board.chord(shape, self.settings.tuning)
+        focus_shape(self.options, shape)
+        self.details.show_shape(shape, self.settings.tuning)
+
+    def observations(self, rating: Rating) -> tuple[Attempt, ...]:
+        card = self.current
+        shape = self.shown or card.shapes[0]
+        correct = rating >= Rating.GOOD
+        chord = Attempt(
+            f"chord:{card.chord.symbol}",
+            card.chord.title,
+            "Chord",
+            rating,
+            correct,
+            self.response,
+            counts=not card.specific,
+        )
+        voicing = Attempt(
+            f"shape:{shape.key}",
+            f"{card.chord.symbol} · {shape.name}",
+            "Voicing",
+            rating,
+            correct,
+            self.response,
+            shape.played,
+            card.specific,
+        )
+        return chord, voicing
