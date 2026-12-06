@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetricsF,
     QImage,
     QLinearGradient,
     QMouseEvent,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
 from .chords import Barre, Voicing
 from .geometry import GAUGES, INLAYS, SCALE, Viewport, cell, edge, hit, point, string_y, wire
 from .music import FRETS, STANDARD, STRINGS, Position, Tuning
+from .scaling import UIScale
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,7 @@ class Fretboard(QWidget):
         super().__init__()
         self.setObjectName("fretboard")
         self.setAccessibleName("Guitar fretboard")
+        self.ui_scale = UIScale()
         self.setMinimumSize(250, 195)
         self.setMouseTracking(True)
         self.tuning = STANDARD
@@ -127,9 +130,20 @@ class Fretboard(QWidget):
         return self._photo
 
     def sizeHint(self) -> QSize:
+        px = self.ui_scale.pixels
         if self.vertical:
-            return QSize(500, 530)
-        return QSize(860, 326 if (self.minimum, self.maximum) == (0, FRETS) else 245)
+            return QSize(px(500), px(530))
+        return QSize(px(860), px(326 if (self.minimum, self.maximum) == (0, FRETS) else 245))
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        self.ui_scale = scale
+        self.update_size()
+
+    def update_size(self) -> None:
+        px = self.ui_scale.pixels
+        self.setMinimumSize(px(250), px(460 if self.vertical else 195))
+        self.updateGeometry()
+        self.update()
 
     @property
     def viewport(self) -> Viewport:
@@ -142,9 +156,7 @@ class Fretboard(QWidget):
         if self._photo != photo:
             self._photo = photo
             self._photo_data = photo.image_and_transform() if photo else None
-        self.setMinimumHeight(460 if vertical else 195)
-        self.updateGeometry()
-        self.update()
+        self.update_size()
 
     def region(self, minimum: int = 0, maximum: int = FRETS) -> None:
         if (minimum, maximum) != (self.minimum, self.maximum):
@@ -358,21 +370,34 @@ class Fretboard(QWidget):
         ink = self.palette().text().color()
         base = self.palette().base().color()
         along_scale, across_scale = view.scales
+        text_px = self.ui_scale.text_pixels
+        # A dense full-neck view can fit smaller labels than a zoomed-in fret range.
+        string_gap = (
+            abs(string_y(6, wire(self.minimum)) - string_y(5, wire(self.minimum))) * across_scale
+        )
+        lane_text = max(6, int(string_gap * 0.88))
         if self.show_frets:
+            size = max(
+                6,
+                min(text_px(10), int(along_scale * (wire(self.maximum) - cell(self.maximum)[0]) * 1.3)),
+            )
             for fret in range(self.minimum, self.maximum + 1):
                 a, b = cell(fret)
                 x = (a + b) / 2
-                crowded = 10 * across_scale if self.vertical else 16
-                offset = 13 + (11 if along_scale * (b - a) < crowded and fret % 2 else 0)
+                crowded = size if self.vertical else size * 1.6
+                offset = size * (2.4 if along_scale * (b - a) < crowded and fret % 2 else 1.3)
                 at = self._at(x, -edge(x) - offset / across_scale)
-                width = 8 if fret < 10 else 13
+                width = size * (0.8 if fret < 10 else 1.3)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(base)
-                painter.drawRoundedRect(QRectF(at.x() - width / 2, at.y() - 6, width, 12), 2, 2)
-                self._text(painter, at, str(fret), ink, 10)
+                painter.drawRoundedRect(
+                    QRectF(at.x() - width / 2, at.y() - size * 0.6, width, size * 1.2), 2, 2
+                )
+                self._text(painter, at, str(fret), ink, size)
         if self.show_strings:
+            size = min(text_px(9), lane_text)
             anchor = point(Position(6, 0))[0] if self.minimum == 0 else cell(self.minimum)[0] - 15
-            x = anchor - 25 / along_scale
+            x = anchor - max(25, size * 2.8) / along_scale
             for string in STRINGS:
                 label = f"{string} {self.tuning.string_name(string, False)}"
                 at = self._at(x, string_y(string, x))
@@ -383,8 +408,10 @@ class Fretboard(QWidget):
                     painter.rotate(-90)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(base)
-                painter.drawRoundedRect(QRectF(-13, -6.5, 26, 13), 4, 4)
-                self._text(painter, QPointF(), label, ink, 9, True)
+                painter.drawRoundedRect(
+                    QRectF(-size * 1.45, -size * 0.72, size * 2.9, size * 1.44), 4, 4
+                )
+                self._text(painter, QPointF(), label, ink, size, True)
                 painter.restore()
         if self.show_notes:
             for string in STRINGS:
@@ -395,7 +422,12 @@ class Fretboard(QWidget):
                     a, b = cell(fret)
                     label = self.tuning.name_of(self.tuning.pitch(pos), False)
                     size = max(
-                        6, min(11, int((b - a) * along_scale * (0.63 if len(label) == 1 else 0.43)))
+                        6,
+                        min(
+                            text_px(11),
+                            lane_text,
+                            int((b - a) * along_scale * (0.63 if len(label) == 1 else 0.43)),
+                        ),
                     )
                     at = self._at(*point(pos))
                     painter.setPen(Qt.PenStyle.NoPen)
@@ -408,12 +440,12 @@ class Fretboard(QWidget):
             at = self._at(*point(self.hover))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor("#ffffff"), 1.4))
-            r = view.marker_radius(self.hover)
+            r = view.marker_radius(self.hover, self.ui_scale.pixels(15))
             painter.drawEllipse(at, r + 2, r + 2)
         if self.barre and self.minimum <= self.barre.fret <= self.maximum:
             b = self.barre
             p1, p2 = Position(b.low_string, b.fret), Position(b.high_string, b.fret)
-            r = view.marker_radius(p1)
+            r = view.marker_radius(p1, self.ui_scale.pixels(15))
             painter.setPen(
                 QPen(QColor("#8cd9d2"), 2 * r, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             )
@@ -426,20 +458,30 @@ class Fretboard(QWidget):
                 self._marker(painter, Position(string, 0), Marker("X", "#bbb4c3"))
             else:
                 x = cell(self.minimum)[0] - 15
-                self._text(painter, self._at(x, string_y(string, x)), "X", ink, 12, True)
+                self._text(
+                    painter,
+                    self._at(x, string_y(string, x)),
+                    "X",
+                    ink,
+                    min(text_px(12), lane_text),
+                    True,
+                )
 
     def _marker(self, painter: QPainter, pos: Position, marker: Marker) -> None:
         at = self._at(*point(pos, marker.finger))
-        r = self.viewport.marker_radius(pos)
+        r = self.viewport.marker_radius(pos, self.ui_scale.pixels(15))
         painter.setPen(QPen(QColor("#211a21"), 1))
         painter.setBrush(QColor(marker.color))
         painter.drawEllipse(at, r, r)
         if marker.label:
-            self._text(painter, at, marker.label, QColor("#211a21"), max(7, round(r * 1.22)), True)
+            ratio = self.ui_scale.font / 100
+            size = max(6, min(round(r * 1.6), round(r * 1.22 * ratio)))
+            self._text(painter, at, marker.label, QColor("#211a21"), size, True)
         if marker.note and self.show_marker_notes:
             x, y = point(pos, marker.finger)
-            caption = self._at(x - (r + 9) / self.viewport.scales[0], y)
-            self._text(painter, caption, marker.note, QColor("#fff2df"), 10, True)
+            size = max(6, min(self.ui_scale.text_pixels(10), round(r * 1.55)))
+            caption = self._at(x - (r + size * 0.9) / self.viewport.scales[0], y)
+            self._text(painter, caption, marker.note, QColor("#fff2df"), size, True)
 
     @staticmethod
     def _text(
@@ -450,8 +492,13 @@ class Fretboard(QWidget):
         font.setBold(bold)
         painter.setFont(font)
         painter.setPen(color)
+        metrics = QFontMetricsF(font, painter.device())
+        width = metrics.horizontalAdvance(text) + 2
+        height = metrics.height() + 2
         painter.drawText(
-            QRectF(center.x() - 23, center.y() - 10, 46, 20), Qt.AlignmentFlag.AlignCenter, text
+            QRectF(center.x() - width / 2, center.y() - height / 2, width, height),
+            Qt.AlignmentFlag.AlignCenter,
+            text,
         )
 
 

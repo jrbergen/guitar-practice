@@ -15,6 +15,7 @@ from .chords import BEGINNER, CATEGORIES, Chord, Voicing, grouped_chords
 from .exercises import Card, Config, Kind, STAGES, generate, hand_finger
 from .fretboard import Fretboard, Marker
 from .learning import Rating, select
+from .scaling import UIScale
 from .music import FRETS, SHARPS, STRINGS, Position, parse_note
 from .store import Attempt, Store
 from .widgets import (
@@ -138,6 +139,10 @@ class Flashcards(Page, Generic[T]):
         self.settings = settings
         settings.apply_to(self.board)
         self.options.sync()
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        super().set_ui_scale(scale)
+        self.progress.setFixedHeight(scale.pixels(5))
 
     def begin(self, cards: list[T], limit: int) -> None:
         if not cards:

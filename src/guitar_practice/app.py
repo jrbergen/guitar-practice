@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import os
 from pathlib import Path
 import sys
 
 from PySide6.QtCore import QStandardPaths, QTimer, Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -17,19 +18,29 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMainWindow,
+    QScrollArea,
+    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .fretboard import Photo, choose_photo
+from .fretboard import Fretboard, Photo, choose_photo
 from .music import STANDARD, TUNINGS, Tuning
 from .practice import ChordPractice, NotePractice
-from .progress import Overview, Statistics
+from .progress import Chart, Overview, Statistics
 from .reference import ChordLibrary, Explorer
+from .scaling import DEFAULT_SCALE, FONT_SCALE_RANGE, UI_SCALE_RANGE, UIScale
 from .store import Store
 from .transitions import Transitions
-from .widgets import Page, Preferences, apply_theme, button, combo, label, panel, row
+from .widgets import ChordDetails, Page, Preferences, apply_theme, button, combo, label, panel, row
+
+
+def load_scale(store: Store, name: str, bounds: tuple[int, int]) -> int:
+    value = store.get(name, DEFAULT_SCALE)
+    if type(value) is int and bounds[0] <= value <= bounds[1]:
+        return value
+    return DEFAULT_SCALE
 
 
 def load_preferences(store: Store) -> Preferences:
@@ -49,14 +60,40 @@ def load_preferences(store: Store) -> Preferences:
         bool(store.get("vertical", False)),
         bool(store.get("player", True)),
         photo,
+        UIScale(
+            load_scale(store, "ui_scale", UI_SCALE_RANGE),
+            load_scale(store, "font_scale", FONT_SCALE_RANGE),
+        ),
     )
 
 
 class Settings(Page):
-    def __init__(self, value: Preferences, store: Store, save) -> None:
+    def __init__(self, value: Preferences, store: Store, save, save_scale) -> None:
         super().__init__()
         self.save = save
+        self.save_scale = save_scale
         self.photo = value.photo
+        display, layout = panel()
+        self.content.addWidget(display)
+        layout.addWidget(label("Display", "section"))
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.ui_scale = self.add_scale_slider(
+            form, "Master UI scale", UI_SCALE_RANGE, value.scale.master
+        )
+        self.font_scale = self.add_scale_slider(
+            form, "UI font scale", FONT_SCALE_RANGE, value.scale.font
+        )
+        layout.addLayout(form)
+        reset = button("Reset scales")
+        reset.clicked.connect(self.reset_scales)
+        self.apply_scales_button = button("Apply scales", True)
+        self.apply_scales_button.clicked.connect(self.apply_scales)
+        scale_actions = row(self.apply_scales_button, reset)
+        scale_actions.addStretch()
+        layout.addLayout(scale_actions)
+        layout.addWidget(label("Font scaling multiplies the master scale.", "muted", wrap=True))
+
         self.tuning = combo((*TUNINGS, "Custom"), value.tuning.name)
         self.custom = QLineEdit()
         self.custom.setPlaceholderText("E2 A2 D3 G3 B3 E4")
@@ -79,6 +116,7 @@ class Settings(Page):
         self.content.addWidget(music)
         layout.addWidget(label("Instrument", "section"))
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.addRow("Tuning", self.tuning)
         form.addRow("Open strings, 6 to 1", self.custom)
         form.addRow("A4 reference", self.reference)
@@ -88,13 +126,14 @@ class Settings(Page):
         self.content.addWidget(appearance)
         layout.addWidget(label("Appearance", "section"))
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.addRow("Theme", self.theme)
         form.addRow("Default orientation", self.orientation)
         form.addRow("Default perspective", self.perspective)
         layout.addLayout(form)
         self.photo_label = label(wrap=True)
         layout.addWidget(self.photo_label)
-        upload, clear = button("Calibrate a local photo"), button("Use vector guitar")
+        upload, clear = button("Calibrate photo"), button("Use vector guitar")
         upload.clicked.connect(self.pick_photo)
         clear.clicked.connect(self.clear_photo)
         photo_actions = row(upload, clear)
@@ -111,6 +150,34 @@ class Settings(Page):
         self.content.addStretch()
         self.tuning.currentTextChanged.connect(self.update_controls)
         self.update_controls()
+
+    @staticmethod
+    def add_scale_slider(form: QFormLayout, name: str, bounds: tuple[int, int], value: int) -> QSlider:
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setAccessibleName(name)
+        slider.setRange(*bounds)
+        slider.setSingleStep(5)
+        slider.setPageStep(10)
+        slider.setValue(value)
+        percentage = label(f"{value}%")
+        slider.valueChanged.connect(lambda amount: percentage.setText(f"{amount}%"))
+        caption = label(name)
+        caption.setBuddy(slider)
+        controls = row()
+        controls.addWidget(slider, 1)
+        controls.addWidget(percentage)
+        form.addRow(caption, controls)
+        return slider
+
+    def reset_scales(self) -> None:
+        self.ui_scale.setValue(DEFAULT_SCALE)
+        self.font_scale.setValue(DEFAULT_SCALE)
+
+    def selected_scale(self) -> UIScale:
+        return UIScale(self.ui_scale.value(), self.font_scale.value())
+
+    def apply_scales(self) -> None:
+        self.save_scale(self.selected_scale())
 
     def update_controls(self) -> None:
         active = self.tuning.currentText() == "Custom"
@@ -148,6 +215,7 @@ class Settings(Page):
                 self.orientation.currentIndex() == 1,
                 self.perspective.currentIndex() == 0,
                 self.photo,
+                self.selected_scale(),
             )
         )
         self.status.setText("Settings saved.")
@@ -170,22 +238,28 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = store
         self.settings = load_preferences(store)
-        apply_theme(QApplication.instance(), self.settings.theme)
+        application = QApplication.instance()
+        application.setStyle("Fusion")
+        apply_theme(application, self.settings.theme, self.settings.scale)
         self.setWindowTitle("Guitar Practice")
         self.resize(1240, 850)
         self.setMinimumSize(780, 560)
         container = QWidget()
-        shell = QHBoxLayout(container)
-        shell.setContentsMargins(15, 15, 13, 14)
-        shell.setSpacing(18)
+        self.shell = QHBoxLayout(container)
         self.sidebar, left = panel()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(192)
-        left.setContentsMargins(11, 12, 11, 12)
-        left.setSpacing(5)
-        left.addWidget(label("Guitar Practice", "brand"))
-        left.addWidget(label("Ibanez GRG170DX-BKN", "muted"))
-        left.addSpacing(15)
+        left.setContentsMargins(1, 1, 1, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setAutoFillBackground(False)
+        nav_body = QWidget()
+        scroll.setWidget(nav_body)
+        left.addWidget(scroll)
+        self.nav_layout = QVBoxLayout(nav_body)
+        self.brand = label("Guitar Practice", "brand", wrap=True)
+        self.nav_layout.addWidget(self.brand)
+        self.nav_layout.addWidget(label("Ibanez GRG170DX-BKN", "muted", wrap=True))
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
         for i, (name, _) in enumerate(PAGES):
@@ -194,30 +268,35 @@ class MainWindow(QMainWindow):
             item.setCheckable(True)
             item.setToolTip(f"Ctrl+{i + 1}")
             self.nav.addButton(item, i)
-            left.addWidget(item)
+            self.nav_layout.addWidget(item)
             binding = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self)
             binding.activated.connect(lambda index=i: self.show_page(index))
-        left.addStretch()
+        self.nav_layout.addStretch()
         self.tuning_badge = label(style="status", wrap=True)
         self.tuning_notes = label(style="muted", wrap=True)
-        left.addWidget(self.tuning_badge)
-        left.addWidget(self.tuning_notes)
-        shell.addWidget(self.sidebar)
-        right = QVBoxLayout()
-        right.setSpacing(13)
-        header = QVBoxLayout()
+        self.nav_layout.addWidget(self.tuning_badge)
+        self.nav_layout.addWidget(self.tuning_notes)
+        self.shell.addWidget(self.sidebar)
+        self.page_layout = QVBoxLayout()
+        self.header = QWidget()
+        header = QVBoxLayout(self.header)
+        header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(3)
-        self.heading = label(style="title")
+        self.heading = label(style="title", wrap=True)
         self.intro = label(style="muted", wrap=True)
         header.addWidget(self.heading)
         header.addWidget(self.intro)
         head_row = row()
-        head_row.addLayout(header, 1)
+        head_row.addWidget(self.header, 1)
+        self.page_picker = combo(name for name, _ in PAGES)
+        self.page_picker.setAccessibleName("Page")
+        self.page_picker.activated.connect(self.show_page)
+        head_row.addWidget(self.page_picker, 1)
         self.full_button = button("Full screen")
         self.full_button.setToolTip("F11")
         self.full_button.clicked.connect(self.toggle_fullscreen)
         head_row.addWidget(self.full_button, 0, Qt.AlignmentFlag.AlignTop)
-        right.addLayout(head_row)
+        self.page_layout.addLayout(head_row)
         self.stack = QStackedWidget()
         self.pages: tuple[Page, ...] = (
             Overview(store, lambda: self.show_page(1), lambda: self.show_page(2)),
@@ -227,12 +306,12 @@ class MainWindow(QMainWindow):
             Explorer(),
             ChordLibrary(),
             Statistics(store),
-            Settings(self.settings, store, self.save_preferences),
+            Settings(self.settings, store, self.save_preferences, self.save_scale),
         )
         for page in self.pages:
             self.stack.addWidget(page)
-        right.addWidget(self.stack, 1)
-        shell.addLayout(right, 1)
+        self.page_layout.addWidget(self.stack, 1)
+        self.shell.addLayout(self.page_layout, 1)
         self.setCentralWidget(container)
         self.nav.idClicked.connect(self.show_page)
         fullscreen = QShortcut(QKeySequence("F11"), self)
@@ -243,15 +322,15 @@ class MainWindow(QMainWindow):
     def toggle_fullscreen(self) -> None:
         if self.isFullScreen():
             self.showNormal()
-            self.sidebar.show()
             self.full_button.setText("Full screen")
         else:
             self.showFullScreen()
-            self.sidebar.hide()
             self.full_button.setText("Exit full screen")
+        self.update_navigation()
 
     def show_page(self, index: int) -> None:
         self.nav.button(index).setChecked(True)
+        self.page_picker.setCurrentIndex(index)
         self.heading.setText(PAGES[index][0])
         self.intro.setText(PAGES[index][1])
         self.stack.setCurrentIndex(index)
@@ -264,6 +343,8 @@ class MainWindow(QMainWindow):
             "theme": value.theme,
             "vertical": value.vertical,
             "player": value.player,
+            "ui_scale": value.scale.master,
+            "font_scale": value.scale.font,
             "photo": None
             if value.photo is None
             else {"path": value.photo.path, "landmarks": value.photo.landmarks},
@@ -274,13 +355,53 @@ class MainWindow(QMainWindow):
         self.settings = value
         self.apply_preferences()
 
+    def save_scale(self, scale: UIScale) -> None:
+        self.store.settings({"ui_scale": scale.master, "font_scale": scale.font})
+        self.settings = replace(self.settings, scale=scale)
+        self.apply_appearance()
+
     def apply_preferences(self) -> None:
-        apply_theme(QApplication.instance(), self.settings.theme)
+        self.apply_appearance()
         tuning = self.settings.tuning
         self.tuning_badge.setText(tuning.name)
         self.tuning_notes.setText("  ".join(tuning.string_name(s, False) for s in (6, 5, 4, 3, 2, 1)))
         for page in self.pages:
             page.preferences(self.settings)
+
+    def apply_appearance(self) -> None:
+        scale = self.settings.scale
+        apply_theme(QApplication.instance(), self.settings.theme, scale)
+        px = scale.pixels
+        self.shell.setContentsMargins(px(15), px(15), px(13), px(14))
+        self.shell.setSpacing(px(18))
+        self.nav_layout.setContentsMargins(px(10), px(11), px(10), px(11))
+        self.nav_layout.setSpacing(px(5))
+        self.page_layout.setSpacing(px(13))
+        nav_font = QFontMetrics(self.nav.button(0).font())
+        widest = max(nav_font.horizontalAdvance(title) for title, _ in PAGES)
+        self.sidebar.setFixedWidth(max(px(192), widest + px(66)))
+        self.update_navigation()
+        for widget_type in (Fretboard, ChordDetails, Chart):
+            for widget in self.findChildren(widget_type):
+                widget.set_ui_scale(scale)
+        for page in self.pages:
+            page.set_ui_scale(scale)
+
+    def update_navigation(self) -> None:
+        scale = self.settings.scale
+        fullscreen = self.isFullScreen()
+        room = max(scale.pixels(540), scale.text_pixels(540))
+        if not fullscreen:
+            room += self.sidebar.width()
+        compact = self.width() < room
+        self.sidebar.setVisible(not fullscreen and not compact)
+        self.page_picker.setVisible(compact)
+        self.header.setVisible(not compact)
+
+    def resizeEvent(self, event: object) -> None:
+        super().resizeEvent(event)
+        if self.centralWidget() is not None:
+            self.update_navigation()
 
     def closeEvent(self, event: object) -> None:
         for page in self.pages[1:3]:

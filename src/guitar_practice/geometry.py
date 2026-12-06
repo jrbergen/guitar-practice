@@ -92,10 +92,10 @@ class Viewport:
             1 if self.player else -1
         )
 
-    def marker_radius(self, pos: Position) -> float:
+    def marker_radius(self, pos: Position, maximum: float = 15) -> float:
         left, right = cell(pos.fret)
         x, y = point(pos)
         adjacent = pos.string - 1 if pos.string > 1 else 2
         gap = abs(y - string_y(adjacent, x))
         along, across = self.scales
-        return max(3.0, min(15.0, gap * across * 0.45, (right - left) * along * 0.48))
+        return max(3.0, min(maximum, gap * across * 0.45, (right - left) * along * 0.48))

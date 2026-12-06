@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from .chords import Voicing
 from .fretboard import Fretboard, Photo
 from .music import FRETS, STANDARD, Tuning
+from .scaling import UIScale
 
 
 @dataclass(frozen=True)
@@ -35,13 +36,13 @@ class Preferences:
     vertical: bool = False
     player: bool = True
     photo: Photo | None = None
+    scale: UIScale = UIScale()
 
     def apply_to(self, board: Fretboard, photo: bool = True) -> None:
         board.configure(self.tuning, self.vertical, self.player, self.photo if photo else None)
 
 
-def apply_theme(app: QApplication, theme: str) -> None:
-    app.setStyle("Fusion")
+def apply_theme(app: QApplication, theme: str, scale: UIScale) -> None:
     dark = theme == "Dark"
     bg, panel, field, border, text, dim, accent, hover = (
         ("#15171c", "#1d2027", "#191c22", "#363b46", "#f0ecea", "#b3b0bb", "#ffba72", "#30333d")
@@ -66,24 +67,30 @@ def apply_theme(app: QApplication, theme: str) -> None:
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(dim))
     app.setPalette(palette)
-    app.setFont(QFont("Inter", 10))
+    font = QFont("Inter")
+    font.setPointSizeF(10 * scale.font_factor)
+    app.setFont(font)
+    px, text_px = scale.pixels, scale.text_pixels
     app.setStyleSheet(f"""
         QWidget {{ color: {text}; }}
         QMainWindow, QDialog {{ background: {bg}; }}
         QScrollArea {{ background: transparent; border: 0; }}
-        QFrame#sidebar, QFrame#panel {{ background: {panel}; border: 1px solid {border}; border-radius: 12px; }}
-        QLabel#brand {{ font-size: 19px; font-weight: 750; }}
-        QLabel#title {{ font-size: 29px; font-weight: 750; }}
-        QLabel#question {{ font-size: 32px; font-weight: 730; }}
-        QLabel#section {{ font-size: 16px; font-weight: 700; }}
-        QLabel#metric {{ font-size: 27px; font-weight: 740; color: {accent}; }}
+        QFrame#sidebar, QFrame#panel {{
+            background: {panel}; border: 1px solid {border}; border-radius: {px(12)}px;
+        }}
+        QLabel#brand {{ font-size: {text_px(19)}px; font-weight: 750; }}
+        QLabel#title {{ font-size: {text_px(29)}px; font-weight: 750; }}
+        QLabel#question {{ font-size: {text_px(32)}px; font-weight: 730; }}
+        QLabel#section {{ font-size: {text_px(16)}px; font-weight: 700; }}
+        QLabel#metric {{ font-size: {text_px(27)}px; font-weight: 740; color: {accent}; }}
         QLabel#muted {{ color: {dim}; }}
         QLabel#status {{ color: {accent}; }}
         QPushButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
-            background: {field}; border: 1px solid {border}; border-radius: 7px; padding: 6px 9px;
+            background: {field}; border: 1px solid {border}; border-radius: {px(7)}px;
+            padding: {px(6)}px {px(9)}px;
             selection-background-color: {hover}; selection-color: {text};
         }}
-        QPushButton {{ padding: 8px 13px; font-weight: 600; }}
+        QPushButton {{ padding: {px(8)}px {px(13)}px; font-weight: 600; }}
         QPushButton:hover, QComboBox:hover {{ background: {hover}; }}
         QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
             border: 1px solid {accent};
@@ -91,15 +98,24 @@ def apply_theme(app: QApplication, theme: str) -> None:
         QPushButton:disabled {{ color: {dim}; }}
         QPushButton#primary {{ background: {accent}; color: {"#251710" if dark else "#ffffff"}; border-color: {accent}; }}
         QPushButton#primary:hover {{ background: {"#ffd19d" if dark else "#863807"}; }}
-        QPushButton#nav {{ text-align: left; background: transparent; border-color: transparent; padding: 10px 12px; }}
+        QPushButton#nav {{
+            text-align: left; background: transparent; border-color: transparent; padding: {px(10)}px {px(12)}px;
+        }}
         QPushButton#nav:checked {{ background: {hover}; color: {accent}; border-color: {border}; }}
         QPushButton#nav:hover {{ background: {hover}; }}
-        QCheckBox {{ spacing: 7px; padding: 3px 0; }}
-        QHeaderView::section {{ background: {panel}; border: 0; padding: 7px; }}
+        QCheckBox {{ spacing: {px(7)}px; padding: {px(3)}px 0; }}
+        QCheckBox::indicator {{ width: {px(13)}px; height: {px(13)}px; }}
+        QHeaderView::section {{ background: {panel}; border: 0; padding: {px(7)}px; }}
         QTableWidget {{ background: {field}; alternate-background-color: {panel}; gridline-color: {border}; border: 0; }}
-        QProgressBar {{ border: 0; background: {border}; border-radius: 3px; height: 6px; }}
-        QProgressBar::chunk {{ background: {accent}; border-radius: 3px; }}
-        QToolTip {{ background: {panel}; color: {text}; border: 1px solid {border}; padding: 4px; }}
+        QProgressBar {{ border: 0; background: {border}; border-radius: {px(3)}px; }}
+        QProgressBar::chunk {{ background: {accent}; border-radius: {px(3)}px; }}
+        QSlider::groove:horizontal {{ height: {px(5)}px; background: {border}; border-radius: {px(2)}px; }}
+        QSlider::handle:horizontal {{
+            width: {px(16)}px; margin: -{px(5)}px 0;
+            border: 1px solid {field}; border-radius: {px(8)}px; background: {accent};
+        }}
+        QSlider:focus {{ border: 1px solid {accent}; border-radius: {px(4)}px; }}
+        QToolTip {{ background: {panel}; color: {text}; border: 1px solid {border}; padding: {px(4)}px; }}
     """)
 
 
@@ -169,6 +185,15 @@ class Page(QScrollArea):
 
     def preferences(self, settings: Preferences) -> None:
         pass
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        px = scale.pixels
+        self.content.setContentsMargins(px(2), px(2), px(10), px(8))
+        self.content.setSpacing(px(14))
+        for frame in self.body.findChildren(QFrame, "panel"):
+            layout = frame.layout()
+            layout.setContentsMargins(px(15), px(13), px(15), px(13))
+            layout.setSpacing(px(9))
 
     def refresh(self) -> None:
         pass
@@ -268,15 +293,29 @@ class ChordDiagram(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.voicing: Voicing | None = None
+        self.ui_scale = UIScale()
         self.setMinimumSize(142, 138)
         self.setMaximumWidth(185)
         self.setAccessibleName("Chord diagram")
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        self.ui_scale = scale
+        factor = max(scale.factor, scale.font_factor)
+        self.setMinimumSize(round(142 * factor), round(138 * factor))
+        self.setMaximumWidth(round(185 * factor))
+        self.update()
 
     def paintEvent(self, event: object) -> None:
         if self.voicing is None:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        scale = self.ui_scale
+        factor = max(scale.factor, scale.font_factor)
+        painter.scale(factor, factor)
+        font = QFont(self.font())
+        font.setPointSizeF(10 * scale.font_factor / factor)
+        painter.setFont(font)
         ink = self.palette().text().color()
         accent = self.palette().highlight().color()
         bg = self.palette().base().color()
@@ -286,7 +325,7 @@ class ChordDiagram(QWidget):
         first = 1 if first <= 2 else first
         rows = max(4, max(frets, default=4) - first + 1)
         step = 18
-        left = (self.width() - 5 * step) / 2
+        left = (self.width() / factor - 5 * step) / 2
         top = 27.0
         bottom = top + rows * step
         for i in range(6):
@@ -315,7 +354,9 @@ class ChordDiagram(QWidget):
                 painter.setBrush(accent)
                 painter.drawEllipse(QPointF(x, y), 7, 7)
                 painter.setPen(bg)
-                painter.drawText(QRectF(x - 8, y - 9, 16, 18), Qt.AlignmentFlag.AlignCenter, stop.finger)
+                painter.drawText(
+                    QRectF(x - 8, y - 10, 16, 20), Qt.AlignmentFlag.AlignCenter, stop.finger
+                )
             else:
                 painter.setPen(ink)
                 painter.drawText(
@@ -343,6 +384,13 @@ class ChordDetails(QWidget):
         layout.addLayout(details, 1)
         self.setLayout(layout)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        font = QFont("monospace")
+        font.setPointSizeF(10 * scale.font_factor)
+        self.tab.setFont(font)
+        self.layout().setSpacing(scale.pixels(9))
+        self.diagram.set_ui_scale(scale)
 
     def show_shape(self, shape: Voicing, tuning: Tuning) -> None:
         self.diagram.voicing = shape

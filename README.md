@@ -20,6 +20,8 @@ QT_QPA_PLATFORM=offscreen uv run --no-sync guitar-practice --smoke-test
 
 On Windows PowerShell, set `$env:QT_QPA_PLATFORM = 'offscreen'` before the test commands. Run the application without that environment variable for normal use. Set `GUITAR_PRACTICE_DB` to an absolute file path to use a separate SQLite profile. By default, data lives in Qt's per-user application data location.
 
+Under **Settings → Display**, **Master UI scale** adjusts controls, spacing, diagrams, and text. **UI font scale** adjusts text relative to the master scale. For example, 150% master and 100% font gives 150% text. **Apply scales** saves both values and updates the open window. KDE's per-monitor display scale still applies.
+
 ## Practice
 
 Pick any stage in **Note practice** or customize its strings, fret range and question types. Use Space to reveal, Enter to submit or continue, 1–4 to rate, and Escape to pause. F11 toggles full screen. In **Chord practice**, pick a category and reveal the recommended voicing or compare alternatives. In **Chord transitions**, follow the beat counter and rate each directed transition independently when the set ends. **Statistics** offers separate heatmaps for identification, location recall and physical execution.

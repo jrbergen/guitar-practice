@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, timedelta
-from math import log2
+from math import ceil, log2
 from statistics import median
 from time import time
 import sqlite3
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QGridLayout, QHeaderView, QTableWidget, QTableWidg
 
 from .fretboard import Fretboard
 from .music import Position, STRINGS, positions
+from .scaling import UIScale
 from .store import Store
 from .widgets import BoardOptions, Page, Preferences, button, combo, label, panel, row
 
@@ -83,7 +84,13 @@ class Chart(QWidget):
         super().__init__()
         self.values: list[tuple[str, float | None, str]] = []
         self.maximum = 0.0
+        self.ui_scale = UIScale()
         self.setMinimumHeight(155)
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        self.ui_scale = scale
+        self.setMinimumHeight(scale.pixels(155) + max(0, scale.text_pixels(17) - scale.pixels(17)))
+        self.update()
 
     def series(self, values: list[tuple[str, float | None, str]], maximum: float = 0) -> None:
         self.values, self.maximum = values, maximum
@@ -97,26 +104,37 @@ class Chart(QWidget):
         if not self.values:
             return
         text = self.palette().text().color()
-        painter.setFont(QFont(painter.font().family(), 8))
-        chart_top = 18
-        chart_bottom = self.height() - 27
-        spacing = (self.width() - 12) / len(self.values)
+        px = self.ui_scale.pixels
+        font = QFont(self.font())
+        font.setPointSizeF(8 * self.ui_scale.font_factor)
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        chart_top = px(18)
+        chart_bottom = self.height() - metrics.height() - px(10)
+        spacing = max(1.0, (self.width() - px(12)) / len(self.values))
+        label_width = min(
+            self.width(), max(metrics.horizontalAdvance(name) for name, _, _ in self.values) + px(4)
+        )
+        label_step = max(1, ceil(label_width / spacing), 2 if len(self.values) > 10 else 1)
         maximum = self.maximum or max((value or 0) for _, value, _ in self.values) or 1
         painter.setPen(self.palette().mid().color())
         for y in (chart_top, (chart_top + chart_bottom) // 2, chart_bottom):
-            painter.drawLine(4, y, self.width() - 4, y)
+            painter.drawLine(px(4), y, self.width() - px(4), y)
         for i, (name, value, _) in enumerate(self.values):
-            x = 6 + (i + 0.5) * spacing
+            x = px(6) + (i + 0.5) * spacing
             if value is not None:
-                height = max(2, (chart_bottom - chart_top) * value / maximum)
+                height = max(px(2), (chart_bottom - chart_top) * value / maximum)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(self.palette().highlight())
-                w = min(36, spacing * 0.56)
-                painter.drawRoundedRect(QRectF(x - w / 2, chart_bottom - height, w, height), 3, 3)
-            if i % (2 if len(self.values) > 10 else 1) == 0 or i == len(self.values) - 1:
+                w = min(px(36), spacing * 0.56)
+                painter.drawRoundedRect(
+                    QRectF(x - w / 2, chart_bottom - height, w, height), px(3), px(3)
+                )
+            if (len(self.values) - 1 - i) % label_step == 0:
+                left = min(self.width() - label_width, max(0, x - label_width / 2))
                 painter.setPen(text)
                 painter.drawText(
-                    QRectF(x - spacing / 2, chart_bottom + 5, spacing, 17),
+                    QRectF(left, chart_bottom + px(5), label_width, metrics.height()),
                     Qt.AlignmentFlag.AlignCenter,
                     name,
                 )
@@ -266,6 +284,14 @@ class Statistics(Page):
         settings.apply_to(self.board, photo=False)
         self.options.sync()
         self.refresh()
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        super().set_ui_scale(scale)
+        self.table.setMinimumHeight(scale.pixels(215))
+        self.table.verticalHeader().setDefaultSectionSize(
+            max(scale.pixels(30), self.table.fontMetrics().height() + scale.pixels(6))
+        )
+        self.table.horizontalHeader().setDefaultSectionSize(scale.pixels(100))
 
     def refresh(self) -> None:
         self.refresh_heat()

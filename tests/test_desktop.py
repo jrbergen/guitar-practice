@@ -15,6 +15,7 @@ from guitar_practice.fretboard import Photo, chord_markers
 from guitar_practice.geometry import point, string_y, wire
 from guitar_practice.learning import Rating
 from guitar_practice.music import STANDARD, Position
+from guitar_practice.scaling import UIScale
 from guitar_practice.store import Store
 from guitar_practice.transitions import resolve
 
@@ -148,6 +149,79 @@ def test_reconfigure_theme_tuning_and_explorer_click(application, window):
     QTest.mouseClick(explorer.board, Qt.MouseButton.LeftButton, pos=at)
     assert explorer.selected == expected
     assert "D3" in explorer.detail.text() and "Fret 12" in explorer.detail.text()
+
+
+def test_display_scales_apply_independently_and_persist(application, window):
+    widget, store = window
+    widget.show_page(7)
+    settings = widget.pages[7]
+    assert load_preferences(store).scale == UIScale()
+    initial_font = widget.intro.font().pointSizeF()
+    initial_title = widget.heading.font().pixelSize()
+    initial_button = widget.nav.button(0).sizeHint().height()
+    initial_spacing = widget.shell.spacing()
+
+    settings.font_scale.setValue(125)
+    settings.apply_scales_button.click()
+    application.processEvents()
+    assert widget.intro.font().pointSizeF() == pytest.approx(initial_font * 1.25)
+    assert widget.heading.font().pixelSize() == round(initial_title * 1.25)
+    assert widget.shell.spacing() == initial_spacing
+
+    settings.ui_scale.setValue(125)
+    settings.font_scale.setValue(80)
+    settings.apply_scales()
+    application.processEvents()
+    assert widget.intro.font().pointSizeF() == pytest.approx(initial_font)
+    assert widget.nav.button(0).sizeHint().height() > initial_button
+    assert widget.shell.spacing() == round(initial_spacing * 1.25)
+    assert widget.pages[4].board.minimumHeight() == round(195 * 1.25)
+    assert load_preferences(store).scale == UIScale(125, 80)
+
+    settings.reset_scales()
+    assert (settings.ui_scale.value(), settings.font_scale.value()) == (100, 100)
+    settings.apply_scales()
+    application.processEvents()
+    assert widget.nav.button(0).sizeHint().height() == initial_button
+    assert load_preferences(store).scale == UIScale()
+
+
+def test_large_scales_keep_display_controls_and_navigation_reachable(application, window):
+    widget, _ = window
+    widget.resize(960, 600)
+    widget.show_page(7)
+    settings = widget.pages[7]
+    settings.ui_scale.setValue(200)
+    settings.font_scale.setValue(150)
+    settings.apply_scales()
+    application.processEvents()
+
+    assert widget.page_picker.isVisible()
+    assert not widget.sidebar.isVisible()
+    assert settings.ui_scale.width() > 0
+    assert settings.horizontalScrollBar().maximum() == 0
+    apply_scales = settings.apply_scales_button
+    assert (
+        apply_scales.mapTo(settings.viewport(), apply_scales.rect().bottomLeft()).y()
+        < settings.viewport().height()
+    )
+    assert widget.page_picker.currentText() == "Settings"
+    widget.show_page(4)
+    assert widget.page_picker.currentText() == "Fretboard explorer"
+
+
+def test_scale_preferences_survive_reopening_the_database(tmp_path):
+    path = tmp_path / "practice.sqlite3"
+    store = Store(path)
+    store.settings({"ui_scale": 175, "font_scale": 110})
+    store.close()
+    store = Store(path)
+    try:
+        assert load_preferences(store).scale == UIScale(175, 110)
+        store.settings({"ui_scale": -10, "font_scale": "large"})
+        assert load_preferences(store).scale == UIScale()
+    finally:
+        store.close()
 
 
 def test_chord_overlay_fingers_barre_and_photo_calibration(application, window, tmp_path):
