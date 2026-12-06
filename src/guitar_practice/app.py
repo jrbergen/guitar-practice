@@ -32,6 +32,7 @@ from .practice import ChordPractice, NotePractice
 from .profiles import ProfilePicker, ProfileSettings, StartupProfileDialog
 from .progress import Chart, Overview, Statistics
 from .reference import ChordLibrary, Explorer
+from .scales import ScaleExplorer, ScalePractice
 from .scaling import DEFAULT_SCALE, FONT_SCALE_RANGE, UI_SCALE_RANGE, UIScale
 from .store import Store
 from .transitions import Transitions
@@ -240,7 +241,11 @@ PAGES = (
     ("Chord library", "Find a chord and compare validated voicings."),
     ("Statistics", "See which positions and shapes need more work."),
     ("Settings", "Tune the instrument and set up your view."),
+    ("Scale practice", "Recall scales from different starting frets and check the diagrams."),
+    ("Scale explorer", "See the full pattern as you change the scale or click a starting fret."),
 )
+# Keep page IDs and their keyboard shortcuts stable while grouping related pages in the menus.
+NAVIGATION_ORDER = (0, 1, 2, 3, 8, 4, 9, 5, 6, 7)
 
 
 class MainWindow(QMainWindow):
@@ -273,14 +278,16 @@ class MainWindow(QMainWindow):
         self.nav_layout.addWidget(label("Ibanez GRG170DX-BKN", "muted", wrap=True))
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
-        for i, (name, _) in enumerate(PAGES):
+        for i in NAVIGATION_ORDER:
+            name, _ = PAGES[i]
+            key = f"Ctrl+{(i + 1) % 10}"
             item = button(name)
             item.setObjectName("nav")
             item.setCheckable(True)
-            item.setToolTip(f"Ctrl+{i + 1}")
+            item.setToolTip(key)
             self.nav.addButton(item, i)
             self.nav_layout.addWidget(item)
-            binding = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self)
+            binding = QShortcut(QKeySequence(key), self)
             binding.activated.connect(lambda index=i: self.show_page(index))
         self.nav_layout.addStretch()
         self.tuning_badge = label(style="status", wrap=True)
@@ -299,9 +306,11 @@ class MainWindow(QMainWindow):
         header.addWidget(self.intro)
         head_row = row()
         head_row.addWidget(self.header, 1)
-        self.page_picker = combo(name for name, _ in PAGES)
+        self.page_picker = combo(())
+        for i in NAVIGATION_ORDER:
+            self.page_picker.addItem(PAGES[i][0], i)
         self.page_picker.setAccessibleName("Page")
-        self.page_picker.activated.connect(self.show_page)
+        self.page_picker.activated.connect(lambda: self.show_page(self.page_picker.currentData()))
         head_row.addWidget(self.page_picker, 1)
         self.user_picker = ProfilePicker("Active practice user")
         head_row.addWidget(self.user_picker, 0, Qt.AlignmentFlag.AlignTop)
@@ -311,11 +320,14 @@ class MainWindow(QMainWindow):
         head_row.addWidget(self.full_button, 0, Qt.AlignmentFlag.AlignTop)
         self.page_layout.addLayout(head_row)
         self.stack = QStackedWidget()
+        notes, chords, scales = NotePractice(store), ChordPractice(store), ScalePractice(store)
+        self.flashcards = (notes, chords, scales)
+        self.transitions = Transitions(store)
         self.pages: tuple[Page, ...] = (
             Overview(store, lambda: self.show_page(1), lambda: self.show_page(2)),
-            NotePractice(store),
-            ChordPractice(store),
-            Transitions(store),
+            notes,
+            chords,
+            self.transitions,
             Explorer(),
             ChordLibrary(),
             Statistics(store),
@@ -327,6 +339,8 @@ class MainWindow(QMainWindow):
                 self.select_user,
                 self.reset_user_statistics,
             ),
+            scales,
+            ScaleExplorer(),
         )
         for page in self.pages:
             self.stack.addWidget(page)
@@ -354,7 +368,7 @@ class MainWindow(QMainWindow):
 
     def show_page(self, index: int) -> None:
         self.nav.button(index).setChecked(True)
-        self.page_picker.setCurrentIndex(index)
+        self.page_picker.setCurrentIndex(self.page_picker.findData(index))
         self.heading.setText(PAGES[index][0])
         self.intro.setText(PAGES[index][1])
         self.stack.setCurrentIndex(index)
@@ -378,7 +392,7 @@ class MainWindow(QMainWindow):
         if profile_id != self.store.active_profile.id:
             self.finish_practice()
             self.store.select_profile(profile_id)
-            for page in self.pages[1:4]:
+            for page in (*self.flashcards, self.transitions):
                 page.status.clear()
         self.refresh_user_pickers()
         self.stack.currentWidget().refresh()
@@ -457,10 +471,10 @@ class MainWindow(QMainWindow):
             self.update_navigation()
 
     def finish_practice(self) -> None:
-        for page in self.pages[1:3]:
+        for page in self.flashcards:
             if page.cards:
                 page.finish()
-        self.pages[3].finish()
+        self.transitions.finish()
 
     def closeEvent(self, event: object) -> None:
         self.finish_practice()

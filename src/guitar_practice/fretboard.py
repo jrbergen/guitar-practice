@@ -125,7 +125,8 @@ class Fretboard(QWidget):
         self.setObjectName("fretboard")
         self.setAccessibleName("Guitar fretboard")
         self.ui_scale = UIScale()
-        self.setMinimumSize(250, 195)
+        self.horizontal_min_height = 195
+        self.setMinimumSize(250, self.horizontal_min_height)
         self.setMouseTracking(True)
         self.tuning = STANDARD
         self.minimum, self.maximum = 0, FRETS
@@ -160,7 +161,7 @@ class Fretboard(QWidget):
 
     def update_size(self) -> None:
         px = self.ui_scale.pixels
-        self.setMinimumSize(px(250), px(460 if self.vertical else 195))
+        self.setMinimumSize(px(250), px(460 if self.vertical else self.horizontal_min_height))
         self.updateGeometry()
         self.update()
 

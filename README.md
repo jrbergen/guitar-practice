@@ -30,6 +30,10 @@ In **Chord practice**, choose **Guided** to see finger positions, tablature, and
 
 **About this chord** appears below the playing instructions in **Chord practice** and **Chord library**. The notes describe styles, characteristic intervals, and related progressions. [Fender on power chords](https://www.fender.com/articles/chords/what-is-a-power-chord) · [Guitar World on funk chords](https://www.guitarworld.com/lessons/artist-lessons/70s-funk-guitar-masterclass) · [Berklee on harmony](https://assets.online.berklee.edu/handbooks/berklee-online-piano-handbook.pdf)
 
+In **Scale practice**, check the scales you want to mix, choose a starting string and fret range, and select one or two octaves. Each fret in the range gives a different starting position in the active tuning. Play up and back from the marked root, press Space to reveal the diagram, then rate your attempt with 1–4. Ratings count toward your practice history and adaptive reviews.
+
+In **Scale explorer**, choose a scale and a starting string and fret, or click the fretboard to change the starting position. The diagram updates immediately. Orange marks the root in each octave and cyan labels the other scale degrees. Follow the string and fret sequence below the diagram to ascend, then reverse it to descend.
+
 In **Chord transitions**, **Start progression** opens a preview. Press **Start** when your guitar is ready. In **Note practice**, the full-neck toggle keeps the full neck visible across cards. A custom fret range follows you between cards and temporarily shifts when the current note falls outside it.
 
 **A4 reference** controls the frequency of concert A. Changing to E♭ standard lowers each open string by a semitone and leaves the A4 reference at its selected frequency.

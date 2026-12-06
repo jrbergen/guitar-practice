@@ -1,4 +1,5 @@
 import os
+from dataclasses import replace
 from time import monotonic
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,7 +16,7 @@ from guitar_practice.exercises import Card, Kind
 from guitar_practice.fretboard import Photo, chord_markers
 from guitar_practice.geometry import point, string_y, wire
 from guitar_practice.learning import Rating
-from guitar_practice.music import STANDARD, Position
+from guitar_practice.music import STANDARD, TUNINGS, Position
 from guitar_practice.scaling import UIScale
 from guitar_practice.store import STANDARD_PROFILE, Attempt, Store
 from guitar_practice.transitions import resolve
@@ -477,6 +478,66 @@ def test_scale_preferences_survive_reopening_the_database(tmp_path):
         assert load_preferences(store).scale == UIScale()
     finally:
         store.close()
+
+
+def test_scale_practice_mixes_scales_and_frets_and_saves_ratings(application, window):
+    widget, store = window
+    widget.nav.button(8).click()
+    page = widget.stack.currentWidget()
+    page.first.setValue(5)
+    page.last.setValue(6)
+    page.size.setValue(4)
+    page.order.setCurrentText("Sequential")
+    page.start_button.click()
+    application.processEvents()
+    assert {(card.name, card.start.fret) for card in page.cards} == {
+        (name, fret) for name in ("Major", "Minor pentatonic") for fret in (5, 6)
+    }
+    first = page.current
+    assert set(page.board.markers) == {first.start}
+    assert not page.pattern_details.isVisible()
+    QTest.keyClick(page.session, Qt.Key.Key_Space)
+    assert set(page.board.markers) == set(first.path)
+    assert page.pattern_details.isVisible()
+    assert "String 6" in page.pattern_details.text()
+    QTest.keyClick(page.session, Qt.Key.Key_3)
+    assert page.current != first
+    alex = store.create_profile("Alex")
+    widget.select_user(alex.id)
+    assert not page.cards
+    assert store.attempts() == []
+    widget.select_user(STANDARD_PROFILE.id)
+    assert store.attempts()[0]["skill"] == "Scale"
+    assert first.key in store.reviews(STANDARD.key)
+
+
+def test_scale_explorer_updates_immediately_and_handles_unplayable_starts(application, window):
+    widget, store = window
+    widget.show_page(9)
+    page = widget.stack.currentWidget()
+    assert page.title.text() == "A major"
+    assert len(page.board.markers) == 8
+    page.scale.setCurrentText("Minor pentatonic")
+    page.octaves.setValue(2)
+    assert page.title.text() == "A minor pentatonic"
+    assert len(page.board.markers) == 11
+
+    widget.save_preferences(replace(widget.settings, tuning=TUNINGS["Drop D"]))
+    assert page.title.text() == "G minor pentatonic"
+    assert len(page.board.markers) == 11
+    application.processEvents()
+    start = Position(5, 5)
+    x, y = page.board.viewport.project(*point(start))
+    QTest.mouseClick(page.board, Qt.MouseButton.LeftButton, pos=QPointF(x, y).toPoint())
+    assert page.string.currentData() == start.string
+    assert page.fret.value() == start.fret
+    assert page.title.text() == "D minor pentatonic"
+
+    page.string.setCurrentIndex(page.string.findData(1))
+    page.fret.setValue(24)
+    assert "No pattern fits" in page.title.text()
+    assert set(page.board.markers) == {Position(1, 24)}
+    assert store.attempts() == []
 
 
 def test_create_and_switch_users_keep_an_open_round_with_its_original_user(window, monkeypatch):
