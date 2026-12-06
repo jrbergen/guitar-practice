@@ -14,6 +14,20 @@ def test_horizontal_full_neck_uses_wide_viewport_to_space_high_frets():
     assert hit(*view.unproject(x, y), 0, 24) == pos
 
 
+@pytest.mark.parametrize(
+    ("width", "height", "vertical"), [(250, 195, False), (1400, 300, False), (420, 720, True)]
+)
+@pytest.mark.parametrize("player", [True, False])
+def test_full_instrument_outline_fits_inside_the_frame(width, height, vertical, player):
+    view = Viewport(width, height, 0, 24, vertical, player)
+    # Enclose the silhouette's control points, including the outline stroke.
+    for model_x in (-172, wire(24) + 280):
+        for model_y in (-191, 195):
+            x, y = view.project(model_x, model_y)
+            assert 4 < x < width - 4
+            assert 4 < y < height - 4
+
+
 def test_instrument_geometry_uses_equal_tempered_spacing_and_neck_taper():
     assert wire(0) == 0
     assert wire(12) == SCALE / 2

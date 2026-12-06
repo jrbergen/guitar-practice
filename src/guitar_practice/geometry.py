@@ -57,7 +57,8 @@ class Viewport:
     @property
     def model_box(self) -> tuple[float, float, float]:
         if (self.minimum, self.maximum) == (0, FRETS):
-            return -178.0, 676.0, 205.0
+            # Include the body's outer control points and outline stroke.
+            return -178.0, wire(FRETS) + 282.0, 205.0
         left = -73.0 if self.minimum == 0 else cell(self.minimum)[0] - 59.0
         right = wire(self.maximum) + 32.0
         return left, right, 119.0
