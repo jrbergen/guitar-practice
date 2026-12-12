@@ -83,6 +83,8 @@ def apply_theme(app: QApplication, theme: str, scale: UIScale) -> None:
         QLabel#title {{ font-size: {text_px(29)}px; font-weight: 750; }}
         QLabel#question {{ font-size: {text_px(32)}px; font-weight: 730; }}
         QLabel#section {{ font-size: {text_px(16)}px; font-weight: 700; }}
+        QLabel#chordAboutHeading {{ font-size: {text_px(14)}px; font-weight: 700; }}
+        QLabel#chordAboutText {{ font-size: {text_px(12)}px; color: {dim}; }}
         QLabel#metric {{ font-size: {text_px(27)}px; font-weight: 740; color: {accent}; }}
         QLabel#muted {{ color: {dim}; }}
         QLabel#status {{ color: {accent}; }}
@@ -414,7 +416,7 @@ class ChordDiagram(QWidget):
 
 
 class ChordDetails(QWidget):
-    def __init__(self, *, show_about: bool = False) -> None:
+    def __init__(self, *, show_about: bool = False, show_voicing_about: bool = False) -> None:
         super().__init__()
         self.diagram = ChordDiagram()
         self.technique = label(style="muted", wrap=True)
@@ -429,9 +431,17 @@ class ChordDetails(QWidget):
         self.about = None
         if show_about:
             details.addSpacing(6)
-            details.addWidget(label("About this chord", "section"))
-            self.about = label(style="muted", wrap=True)
+            heading_style = "chordAboutHeading" if show_voicing_about else "section"
+            body_style = "chordAboutText" if show_voicing_about else "muted"
+            details.addWidget(label("About this chord", heading_style))
+            self.about = label(style=body_style, wrap=True)
             details.addWidget(self.about)
+        self.voicing_about = None
+        if show_voicing_about:
+            details.addSpacing(6)
+            details.addWidget(label("About this voicing", "chordAboutHeading"))
+            self.voicing_about = label(style="chordAboutText", wrap=True)
+            details.addWidget(self.voicing_about)
         details.addStretch()
         layout = row(self.diagram, self.tab)
         layout.addLayout(details, 1)
@@ -468,6 +478,8 @@ class ChordDetails(QWidget):
         self.technique.setText(shape.technique)
         if self.about is not None:
             self.about.setText(describe_chord(chord))
+        if self.voicing_about is not None:
+            self.voicing_about.setText(shape.about)
         self.tab.setText(
             "\n".join(
                 f"{tuning.string_name(stop.string, False):<2} {line[2:]}"

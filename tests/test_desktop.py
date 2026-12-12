@@ -172,6 +172,33 @@ def test_power_chord_prompt_and_about_section_in_practice_and_library(applicatio
     assert "semitone below the next C" in library.details.about.text()
 
 
+def test_chord_library_notes_follow_alternate_fingerings(application, window):
+    widget, _ = window
+    widget.show_page(5)
+    library = widget.pages[5]
+    library.search.setText("D/F#")
+    application.processEvents()
+
+    assert library.primary.count() == 2
+    chord_note = library.details.about.text()
+    index_note = library.details.voicing_about.text()
+    assert "The index" in index_note
+    assert library.details.voicing_about.isVisible()
+    assert library.details.about.fontInfo().pixelSize() < library.details.notes.fontInfo().pixelSize()
+    assert library.details.about.geometry().bottom() < library.details.voicing_about.geometry().top()
+
+    library.primary.setCurrentIndex(1)
+    assert "The thumb" in library.details.voicing_about.text()
+    assert library.details.about.text() == chord_note
+    library.compare.setCurrentIndex(1)
+    assert library.alt_details.voicing_about.isVisible()
+    assert library.alt_details.voicing_about.text() == index_note
+
+    library.search.setText("no such chord")
+    assert not library.details.voicing_about.isVisible()
+    assert not library.alt_details.voicing_about.isVisible()
+
+
 def test_backspace_revisits_the_previous_recall_chord_without_rating_it_again(application, window):
     widget, store = window
     widget.show_page(2)

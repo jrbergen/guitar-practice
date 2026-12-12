@@ -90,6 +90,7 @@ class Voicing:
     barre: Barre | None = None
     technique: str = ""
     category: str = ""
+    about: str = ""
 
     @property
     def key(self) -> str:
@@ -155,6 +156,7 @@ class Shape:
     label: str
     category: str
     technique: str
+    about: str
     barre: tuple[int, int, int] | tuple[int, int, int, str] | None = None
     bass_interval: int | None = None
 
@@ -169,7 +171,13 @@ class Shape:
         bass = None if self.bass_interval is None else (root + self.bass_interval) % 12
         barre = None if self.barre is None else Barre(self.barre[0] + shift, *self.barre[1:])
         return Voicing(
-            Chord(root, self.quality, bass), self.label, stops, barre, self.technique, self.category
+            Chord(root, self.quality, bass),
+            self.label,
+            stops,
+            barre,
+            self.technique,
+            self.category,
+            self.about,
         )
 
 
@@ -208,6 +216,8 @@ OPEN_SHAPES = (
         "Open E shape",
         OPEN_MAJOR,
         "Strum all six strings. Arch your index so the open B string rings.",
+        "The low open root and three open strings give blues and rock strumming a full sound. "
+        "Those strings keep ringing after you lift your fingers, so tight stops need extra muting.",
     ),
     Shape(
         "major",
@@ -217,6 +227,8 @@ OPEN_SHAPES = (
         "Open A shape",
         OPEN_MAJOR,
         "Start at string 5. Cluster the three fingertips close to the second fret.",
+        "Three separate fingertips leave the high string ringing for country strums and picked patterns. "
+        "Fitting them side by side at one fret can feel crowded.",
     ),
     Shape(
         "major",
@@ -226,6 +238,8 @@ OPEN_SHAPES = (
         "Open A · alternate",
         OPEN_MAJOR,
         "Tuck your index between the middle and ring fingers to prepare for an E-to-A change.",
+        "Your index can slide along the G string between the open E and A shapes, smoothing blues and country changes. "
+        "The tucked index takes practice to fit between the other fingers.",
     ),
     Shape(
         "major",
@@ -235,6 +249,8 @@ OPEN_SHAPES = (
         "Open D shape",
         OPEN_MAJOR,
         "Strum from string 4. Keep your ring finger arched over the high E.",
+        "The high three-string grip leaves the little finger free for suspended-chord embellishments in folk strumming. "
+        "Aim the pick carefully to keep the two low strings quiet.",
     ),
     Shape(
         "major",
@@ -244,6 +260,8 @@ OPEN_SHAPES = (
         "Open G · three fingers",
         OPEN_MAJOR,
         "Keep the fretted bass strings clear of the open D. Strum all six.",
+        "The open B brings out the major third in folk strumming and fingerpicking. Using three fingers leaves the "
+        "little finger free for fills, but the B string has to change when you move to open D.",
     ),
     Shape(
         "major",
@@ -252,7 +270,9 @@ OPEN_SHAPES = (
         "21--34",
         "Open G · four fingers",
         OPEN_MAJOR,
-        "Keep the two highest strings anchored when moving to D.",
+        "Keep the ring finger on the B string when moving to D. Both upper fingers can stay down for Cadd9.",
+        "The doubled D gives a bright top end, and both upper fingers can stay planted for Cadd9 in acoustic pop. "
+        "Using all four fingers makes added fills harder.",
     ),
     Shape(
         "major",
@@ -262,6 +282,8 @@ OPEN_SHAPES = (
         "Open C shape",
         OPEN_MAJOR,
         "Start on string 5. Arch your index so string 1 rings open.",
+        "The open G and high E ring around the low root in folk arpeggios. "
+        "The grip spans three frets, and the low string needs to stay quiet for a root-position bass.",
     ),
     Shape(
         "minor",
@@ -271,6 +293,8 @@ OPEN_SHAPES = (
         "Open Em shape",
         OPEN_MINOR,
         "Use only two fingertips and let the other four strings ring.",
+        "Two fingers leave four open strings for a broad, ringing rock or folk accompaniment. "
+        "For clipped rhythms, use your picking hand to stop the open bass.",
     ),
     Shape(
         "minor",
@@ -280,6 +304,8 @@ OPEN_SHAPES = (
         "Open Am shape",
         OPEN_MINOR,
         "Start at string 5. Keep the high E clear of your index finger.",
+        "Keep your index and middle fingers in place when changing to the open C shape in pop and folk. "
+        "The low string needs to stay quiet to keep the root in the bass.",
     ),
     Shape(
         "minor",
@@ -289,6 +315,8 @@ OPEN_SHAPES = (
         "Open Dm shape",
         OPEN_MINOR,
         "Use the open D as the bass and let the first string ring clearly.",
+        "This treble-heavy grip brings the minor third to the top for ballads and picked accompaniment. "
+        "The reach from fret 1 to 3 takes care, and the short strum can easily catch a lower string.",
     ),
     Shape(
         "power",
@@ -298,9 +326,19 @@ OPEN_SHAPES = (
         "Open E5 shape",
         POWER,
         "Strike strings 6–4. Lightly touch the remaining strings to mute them.",
+        "The open low root can alternate with full chord hits in a palm-muted rock riff. "
+        "Release the fretted notes and the bass still rings, so stop it with your picking hand.",
     ),
     Shape(
-        "power", 5, "x022xx", "--34--", "Open A5 shape", POWER, "Strike strings 5–3. Avoid the low E."
+        "power",
+        5,
+        "x022xx",
+        "--34--",
+        "Open A5 shape",
+        POWER,
+        "Strike strings 5–3. Avoid the low E.",
+        "The open fifth string gives blues-rock riffs a repeating bass under fretted accents. "
+        "Keep the strings on either side of the grip quiet when strumming with gain.",
     ),
     Shape(
         "dominant seventh",
@@ -310,6 +348,8 @@ OPEN_SHAPES = (
         "Open E7 shape",
         SEVENTH,
         "Let the open D ring. It provides the minor seventh.",
+        "Lift the ring finger from the open E shape to bring in the seventh while the bass keeps ringing. "
+        "That makes a quick blues change, though the open strings take extra muting for clipped hits.",
     ),
     Shape(
         "dominant seventh",
@@ -319,6 +359,8 @@ OPEN_SHAPES = (
         "Open A7 shape",
         SEVENTH,
         "Start at string 5 and keep the open G clear.",
+        "Two fingers leave the open seventh ringing for blues turnarounds and country strums. "
+        "The fingers sit on either side of that string, so flattening either tip can choke it.",
     ),
     Shape(
         "dominant seventh",
@@ -328,6 +370,8 @@ OPEN_SHAPES = (
         "Open D7 shape",
         SEVENTH,
         "Start at string 4. Listen for the tension between C and F♯.",
+        "The four-string grip gives folk and blues turnarounds a bright top end without a deep bass. "
+        "The compact triangle puts three fingertips close together, and the two low strings need to stay quiet.",
     ),
     Shape(
         "major seventh",
@@ -337,6 +381,8 @@ OPEN_SHAPES = (
         "Open Cmaj7 shape",
         SEVENTH,
         "Let the open B ring alongside the fretted C.",
+        "Lift one finger from the open C shape to expose the major seventh for a soft indie-pop arpeggio. "
+        "The three open treble strings sustain through a strum and need extra muting for a clean stop.",
     ),
     Shape(
         "major seventh",
@@ -346,6 +392,8 @@ OPEN_SHAPES = (
         "Open Amaj7 shape",
         SEVENTH,
         "Fit your index between the other fretted strings and keep high E open.",
+        "The open outer notes let the inner seventh stand out in mellow pop or soul accompaniment. "
+        "The tucked index can crowd the adjacent fingertips, especially during fast changes.",
     ),
     Shape(
         "minor seventh",
@@ -355,6 +403,8 @@ OPEN_SHAPES = (
         "Open Am7 shape",
         SEVENTH,
         "Let the G string ring between the two fretted notes.",
+        "Lift the ring finger from the open Am shape to add the seventh in a folk or soul progression. "
+        "The open strings make it resonant, but stopping the chord on a beat takes extra muting.",
     ),
     Shape(
         "minor seventh",
@@ -364,6 +414,8 @@ OPEN_SHAPES = (
         "Open Em7 shape",
         SEVENTH,
         "Strum all strings and make sure the middle finger clears the open D.",
+        "One finger leaves five strings open, so the shape doubles as a ringing drone under folk or rock picking. "
+        "Keeping the attack short requires picking-hand muting.",
     ),
     Shape(
         "suspended second",
@@ -373,6 +425,8 @@ OPEN_SHAPES = (
         "Open Asus2 shape",
         SUSPENDED,
         "Let the open B ring. It gives the chord its suspended second.",
+        "Add a finger to the B string to resolve into an open A shape, a common acoustic-pop embellishment. "
+        "The two open treble strings can ring across changes, so mute them for clipped rhythms.",
     ),
     Shape(
         "suspended fourth",
@@ -382,6 +436,8 @@ OPEN_SHAPES = (
         "Open Dsus4 shape",
         SUSPENDED,
         "Keep your D shape and add the little finger on high E.",
+        "Keep the index and ring fixed and swap the little finger for the middle on the high string to resolve to D. "
+        "The move works well in folk-rock strumming but needs a clean little-finger landing.",
     ),
     Shape(
         "add ninth",
@@ -391,6 +447,8 @@ OPEN_SHAPES = (
         "Open Cadd9 shape",
         ADD,
         "Keep the ring and little fingers in place when switching to four-finger G.",
+        "The top two notes keep ringing through a change to four-finger G in acoustic pop. "
+        "All four fingers are occupied, so adding a melody note often means releasing part of the grip.",
     ),
     Shape(
         "major",
@@ -400,6 +458,8 @@ OPEN_SHAPES = (
         "Open C/E shape",
         INVERSIONS,
         "Include the open low E deliberately. It puts the third in the bass.",
+        "Add the open low string to the C grip for a stepping bass line, as in C–C/E–F in standard tuning. "
+        "Letting that string ring into the next chord can blur the bass movement.",
         bass_interval=4,
     ),
     Shape(
@@ -410,6 +470,8 @@ OPEN_SHAPES = (
         "Open D/F♯ · index bass",
         INVERSIONS,
         "Let your index lightly touch the A string while fretting the bass note.",
+        "The index puts the stepwise bass within reach for acoustic-pop lines like G–D/F♯–Em in standard tuning. "
+        "The thumb can stay behind the neck, but the three higher notes need a new fingering.",
         bass_interval=4,
     ),
     Shape(
@@ -420,6 +482,8 @@ OPEN_SHAPES = (
         "Open D/F♯ · thumb bass",
         INVERSIONS,
         "If your hand reaches comfortably, wrap the thumb just over the edge and mute string 5.",
+        "The thumb adds a passing bass note for folk fingerpicking while your fingers keep the open D grip. "
+        "The wrap can be awkward on a wide neck and still leaves the A string to mute.",
         bass_interval=4,
     ),
 )
@@ -433,6 +497,8 @@ MOVABLE_SHAPES = (
         "Root on string 6",
         POWER,
         "Use index, ring and little finger. Keep strings 3–1 muted.",
+        "The low root and doubled octave give palm-muted rock and metal riffs a solid bass attack. "
+        "The three-finger reach is widest near the nut, and the higher strings need muting.",
     ),
     Shape(
         "power",
@@ -442,6 +508,8 @@ MOVABLE_SHAPES = (
         "Root on string 5",
         POWER,
         "Mute string 6 with the tip of your index finger.",
+        "Use this grip to reach the next power chord across the neck in punk or rock riffs. "
+        "The bass has less weight than a sixth-string grip, and the string below the root needs muting.",
     ),
     Shape(
         "power",
@@ -451,6 +519,8 @@ MOVABLE_SHAPES = (
         "Root on string 4",
         POWER,
         "Use a short stroke across strings 4–2.",
+        "The higher register cuts through as a chord accent or a second guitar part over a bass line. "
+        "It carries less low-end weight, and the pick has to land on three inner strings.",
     ),
     Shape(
         "power",
@@ -460,6 +530,8 @@ MOVABLE_SHAPES = (
         "Drop-tuning power chord",
         POWER,
         "Hold the three low strings with one index-finger barre.",
+        "A single finger slides the whole chord for fast drop-tuned rock and metal riffs. "
+        "Even pressure across all three strings takes practice, especially when alternating stabs and slides.",
         (0, 6, 4),
     ),
     Shape(
@@ -470,6 +542,8 @@ MOVABLE_SHAPES = (
         "Movable E major shape",
         BARRE,
         "Roll the index slightly onto its edge. Check the first and second strings separately.",
+        "Six strings and a low root give rock and acoustic rhythm a broad sound in any key. "
+        "The full barre takes sustained pressure, and the wide register can crowd a busy arrangement.",
         (0, 6, 1),
     ),
     Shape(
@@ -480,6 +554,8 @@ MOVABLE_SHAPES = (
         "Movable E minor shape",
         BARRE,
         "Check the third string under the barre before strumming all six.",
+        "The low root supports a full minor sound for rock rhythm and arpeggios. "
+        "The barre sounds the minor third on string 3, which can disappear if that part of the index lifts.",
         (0, 6, 1),
     ),
     Shape(
@@ -490,6 +566,8 @@ MOVABLE_SHAPES = (
         "Movable A major shape",
         BARRE,
         "Flatten the ring finger across the middle three strings and mute the outside strings.",
+        "The ring-finger mini-barre makes a compact movable major grip for pop and rock rhythm. "
+        "The high string is muted, so the shape gives up a higher melody note.",
         (2, 4, 2, "3"),
     ),
     Shape(
@@ -500,6 +578,8 @@ MOVABLE_SHAPES = (
         "Compact F shape",
         BARRE,
         "Bar the two highest strings and start the strum on string 4.",
+        "The two-string barre and bright register suit syncopated pop or reggae upstrokes. "
+        "You give up the deep bass of a full barre shape, and a wide stroke can catch the two low strings.",
         (0, 2, 1),
     ),
     Shape(
@@ -510,6 +590,8 @@ MOVABLE_SHAPES = (
         "Movable A minor shape",
         BARRE,
         "Mute string 6 with the tip of the index while the index bars strings 5–1.",
+        "The fifth-string root lets you reach nearby major and minor barre chords across the neck in pop or rock. "
+        "The five-string barre and three separate fingertips make quick changes demanding.",
         (0, 5, 1),
     ),
     Shape(
@@ -520,6 +602,8 @@ MOVABLE_SHAPES = (
         "Four-string E major shape",
         BARRE,
         "Lightly mute the skipped strings and keep the index pressure near the two outer strings.",
+        "The low root and high triad leave a gap in the middle for a clear bass-and-chord fingerpicking pattern. "
+        "For strumming, both skipped strings inside the grip need reliable muting.",
         (0, 6, 1),
     ),
     Shape(
@@ -530,6 +614,8 @@ MOVABLE_SHAPES = (
         "Four-string seventh",
         SEVENTH,
         "Use a compact stroke on strings 5–2.",
+        "All four chord tones sit on adjacent strings, giving blues and jazz comping a clear, compact sound. "
+        "Each note uses a separate finger, and both outside strings need to stay quiet.",
     ),
     Shape(
         "diminished",
@@ -539,6 +625,8 @@ MOVABLE_SHAPES = (
         "Four-string diminished triad",
         DIM_AUG,
         "Mute the outside strings and pick each inner string to check it.",
+        "The four adjacent strings give a doubled root enough presence for a quick passing chord. "
+        "The one-finger-per-note grip can feel crowded when you move through a turnaround at tempo.",
     ),
     Shape(
         "augmented",
@@ -548,6 +636,8 @@ MOVABLE_SHAPES = (
         "Four-string augmented triad",
         DIM_AUG,
         "Keep the two fingers on the same fret staggered so each string rings.",
+        "The clustered upper notes keep the raised fifth audible in a chromatic turnaround or picked line. "
+        "Four fingertips and a three-fret reach can slow down the change near the nut.",
     ),
     Shape(
         "dominant ninth",
@@ -557,6 +647,8 @@ MOVABLE_SHAPES = (
         "Root on string 5 · ninth",
         EXTENDED,
         "Bar the top three strings with the ring finger and mute string 6.",
+        "The ring-finger barre packs the full ninth chord into a grip that works for short funk and electric-blues hits. "
+        "Rolling the ring finger unevenly can mute the ninth on the B string.",
         (1, 3, 1, "3"),
     ),
     Shape(
@@ -567,6 +659,8 @@ MOVABLE_SHAPES = (
         "Root on string 5 · minor ninth",
         EXTENDED,
         "Pick strings 5–2 individually to check the clustered fingering.",
+        "The grip gives jazz or neo-soul comping a defined bass and the full minor-ninth sound. "
+        "The index reaches back from the mini-barre, and uneven barre pressure can lose the ninth on the B string.",
         (2, 3, 1, "3"),
     ),
     Shape(
@@ -577,6 +671,8 @@ MOVABLE_SHAPES = (
         "Root on string 5 · major ninth",
         EXTENDED,
         "Arch the little finger and start your strum on string 5.",
+        "The seventh and ninth both ring in this movable grip for mellow jazz and neo-soul comping. "
+        "The little finger has to reach over the mini-barre without choking either of the two high strings.",
         (1, 2, 1, "3"),
     ),
 )
@@ -589,6 +685,8 @@ DROP_OPEN = Shape(
     "Open drop-tuning power chord",
     POWER,
     "Strike the three open bass strings. Use your fretting hand to mute the upper strings.",
+    "The open bass strings give metal riffs a low pedal chord and free your fretting hand for fills. "
+    "Short, precise stops need deliberate muting because all three notes are open.",
 )
 
 

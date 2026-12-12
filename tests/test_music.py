@@ -113,6 +113,7 @@ def test_alternative_shapes_are_transposed_or_rejected_if_they_do_not_fit():
     for tuning in (*TUNINGS.values(), Tuning.custom("D2 A2 D3 F#3 A3 D4")):
         for voicing in library(tuning):
             assert validate(voicing, tuning)
+            assert voicing.about.strip()
             assert all(p.fret <= 24 for p in voicing.played)
 
 
