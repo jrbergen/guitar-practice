@@ -200,6 +200,43 @@ def test_chord_library_notes_follow_alternate_fingerings(application, window):
     assert not library.alt_details.voicing_about.isVisible()
 
 
+def test_chord_library_difficulty_bars_follow_selected_and_comparison_voicings(application, window):
+    widget, _ = window
+    widget.show_page(5)
+    library = widget.pages[5]
+    library.list.setCurrentItem(library.list.findItems("F", Qt.MatchFlag.MatchExactly)[0])
+    application.processEvents()
+
+    panel = library.details.difficulty_panel
+    assert panel.isVisible()
+    assert panel.geometry().left() > library.details.about.geometry().right()
+    assert panel.geometry().left() > library.details.voicing_about.geometry().right()
+    assert len(panel.bars) == 6
+    assert panel.values["barre_width"].text() == "1/5"
+
+    library.primary.setCurrentIndex(1)
+    application.processEvents()
+    assert panel.values["barre_width"].text() == "5/5"
+    note = library.details.voicing_about
+    assert note.height() >= note.heightForWidth(note.width())
+    bar = panel.bars["barre_width"]
+    rendered = bar.grab().toImage()
+    for index, color in enumerate(bar.COLORS):
+        x = int((index + 0.35) * rendered.width() / 5)
+        assert rendered.pixelColor(x, rendered.height() // 2) == QColor(color)
+
+    library.compare.setCurrentIndex(1)
+    comparison = library.alt_details.difficulty_panel
+    assert comparison.isVisible()
+    assert comparison.values["barre_width"].text() == "1/5"
+
+    library.list.setCurrentItem(library.list.findItems("D", Qt.MatchFlag.MatchExactly)[0])
+    assert panel.values["barre_width"].text() == panel.values["barre_reach"].text() == "0/5"
+    assert panel.bars["barre_width"].accessibleDescription() == "0 out of 5"
+    rendered = bar.grab().toImage()
+    assert rendered.pixelColor(4, rendered.height() // 2) == bar.palette().mid().color()
+
+
 def test_chord_library_sorts_by_default_voicing_and_preserves_selection(application, window):
     widget, _ = window
     widget.show_page(5)

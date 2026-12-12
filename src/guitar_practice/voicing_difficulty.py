@@ -1,5 +1,6 @@
 """Relative fretting-hand effort for a single guitar voicing."""
 
+from dataclasses import dataclass
 from itertools import combinations, pairwise
 from math import atan2, hypot, pi, tau
 
@@ -8,12 +9,29 @@ from .geometry import TRANSVERSE, point
 from .music import Position
 
 
+@dataclass(frozen=True)
+class DifficultyBreakdown:
+    stretch: float
+    crowding: float
+    coordination: float
+    pressure: float
+    barre_width: float = 0.0
+    barre_reach: float = 0.0
+
+    @property
+    def total(self) -> float:
+        return (
+            self.stretch + self.crowding + self.coordination
+            + self.pressure + self.barre_width + self.barre_reach
+        )
+
+
 def _contact(string: int, fret: int) -> tuple[float, float]:
     x, y = point(Position(string, fret), finger=True)
     return x, y / TRANSVERSE
 
 
-def _finger_position_cost(fingers: dict[int, tuple[float, float]]) -> float:
+def _finger_position_costs(fingers: dict[int, tuple[float, float]]) -> tuple[float, float, float]:
     ordered = sorted(fingers.items())
     # Nonadjacent fingers have more natural separation than adjacent ones.
     reach = max(
@@ -23,7 +41,8 @@ def _finger_position_cost(fingers: dict[int, tuple[float, float]]) -> float:
         ),
         default=0.0,
     )
-    mobility = 0.0
+    coordination = 0.0
+    crowding = 0.0
     angles = []
     for (first, (x1, y1)), (second, (x2, y2)) in pairwise(ordered):
         dx, dy = x2 - x1, y2 - y1
@@ -31,16 +50,21 @@ def _finger_position_cost(fingers: dict[int, tuple[float, float]]) -> float:
         angles.append(angle)
         # Sideways spread, crowded fingertips and reaching back toward the nut all cost control.
         sideways = abs(dy) / (18 * (second - first))
-        crowding = max(0.0, 1 - hypot(dx, dy) / 12)
         independence = 1.5 if (first, second) == (3, 4) else 1.0
-        mobility += independence * (0.25 * sideways + 0.30 * crowding + 0.30 * abs(angle) / pi)
+        reach += independence * 0.25 * sideways
+        crowding += independence * 0.30 * max(0.0, 1 - hypot(dx, dy) / 12)
+        coordination += independence * 0.30 * abs(angle) / pi
 
     rotation = sum(min(abs(a - b), tau - abs(a - b)) / pi for a, b in pairwise(angles))
-    return reach + mobility + 0.40 * rotation
+    return reach, crowding, coordination + 0.40 * rotation
 
 
 def voicing_difficulty(shape: Voicing) -> float:
     """Estimate effort from fretboard geometry and finger assignments at a reference setup."""
+    return difficulty_breakdown(shape).total
+
+
+def difficulty_breakdown(shape: Voicing) -> DifficultyBreakdown:
     fingers: dict[int, tuple[float, float]] = {}
     pressure = 0.0
     barre_pressure = 0.0
@@ -60,9 +84,11 @@ def voicing_difficulty(shape: Voicing) -> float:
         else:
             fingers[int(stop.finger)] = _contact(stop.string, stop.fret)
 
-    cost = 0.42 * pressure + _finger_position_cost(fingers) + thumb_wrap
+    stretch, crowding, coordination = _finger_position_costs(fingers)
+    coordination += thumb_wrap
+    pressure *= 0.42
     if barre is None:
-        return cost
+        return DifficultyBreakdown(stretch, crowding, coordination, pressure)
 
     barre_x, low_y = _contact(barre.low_string, barre.fret)
     _, high_y = _contact(barre.high_string, barre.fret)
@@ -74,4 +100,8 @@ def voicing_difficulty(shape: Voicing) -> float:
     string_gaps = barre.low_string - barre.high_string
     # The span constrains the hand even where another finger frets above the barre.
     concentrated_load = 0.65 if barre.finger == "1" else 0.90
-    return cost + 0.45 * string_gaps + concentrated_load * barre_pressure + 0.90 * barre_reach / 28
+    return DifficultyBreakdown(
+        stretch, crowding, coordination, pressure + concentrated_load * barre_pressure,
+        barre_width=0.45 * string_gaps,
+        barre_reach=0.90 * barre_reach / 28,
+    )

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from math import ceil
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -27,6 +29,7 @@ from .chords import Voicing
 from .fretboard import Fretboard, Photo
 from .music import FRETS, STANDARD, Tuning
 from .scaling import UIScale
+from .voicing_difficulty import difficulty_breakdown
 
 
 @dataclass(frozen=True)
@@ -415,8 +418,83 @@ class ChordDiagram(QWidget):
                 )
 
 
+class DifficultyBar(QWidget):
+    COLORS = ("#77caff", "#69cb83", "#edcc53", "#f3984d", "#ef646c")
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.level = 0
+        self.setAccessibleName(name)
+        self.set_ui_scale(UIScale())
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        self.setFixedSize(scale.pixels(69), scale.pixels(9))
+
+    def set_level(self, level: int) -> None:
+        self.level = level
+        self.setAccessibleDescription(f"{level} out of 5")
+        self.update()
+
+    def paintEvent(self, event: object) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        empty = self.palette().color(QPalette.ColorRole.Mid)
+        segment = self.width() / 5
+        gap = segment * 0.22
+        for index, color in enumerate(self.COLORS):
+            painter.setBrush(QColor(color) if index < self.level else empty)
+            rect = QRectF(index * segment, 0, segment - gap, self.height())
+            painter.drawRoundedRect(rect, gap / 2, gap / 2)
+
+
+class VoicingDifficulty(QWidget):
+    # Each factor uses its own fixed scale. Moving the list filters cannot change a rating.
+    FACTORS = (
+        ("Finger stretch", "stretch", 0.65, "Spread along the neck and across the strings."),
+        ("Finger crowding", "crowding", 0.13, "Fingertips that need to fit close together."),
+        ("Finger coordination", "coordination", 0.32, "Finger angles, independent movement and thumb placement."),
+        ("Barre width", "barre_width", 0.45, "How many strings the barre spans."),
+        ("Reach from barre", "barre_reach", 0.48, "How far the other fingers reach from the barre."),
+        ("Fretting pressure", "pressure", 1.10, "Estimated effort to keep the notes ringing."),
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QGridLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label("Voicing difficulty", "chordAboutHeading"), 0, 0, 1, 3)
+        self.bars: dict[str, DifficultyBar] = {}
+        self.values: dict[str, QLabel] = {}
+        for index, (name, factor, _, tip) in enumerate(self.FACTORS, start=1):
+            title = label(name, "chordAboutText")
+            title.setToolTip(tip)
+            self.bars[factor] = bar = DifficultyBar(name)
+            self.values[factor] = value = label(style="chordAboutText")
+            layout.addWidget(title, index, 0)
+            layout.addWidget(bar, index, 1)
+            layout.addWidget(value, index, 2)
+
+    def set_ui_scale(self, scale: UIScale) -> None:
+        self.layout().setHorizontalSpacing(scale.pixels(6))
+        self.layout().setVerticalSpacing(scale.pixels(3))
+        for bar in self.bars.values():
+            bar.set_ui_scale(scale)
+
+    def show_shape(self, shape: Voicing) -> None:
+        breakdown = difficulty_breakdown(shape)
+        for _, factor, step, tip in self.FACTORS:
+            level = min(5, ceil(round(getattr(breakdown, factor) / step, 8)))
+            self.bars[factor].set_level(level)
+            self.bars[factor].setToolTip(f"{tip} {level} out of 5.")
+            self.values[factor].setText(f"{level}/5")
+
+
 class ChordDetails(QWidget):
-    def __init__(self, *, show_about: bool = False, show_voicing_about: bool = False) -> None:
+    def __init__(
+        self, *, show_about: bool = False, show_voicing_about: bool = False,
+        show_difficulty: bool = False,
+    ) -> None:
         super().__init__()
         self.diagram = ChordDiagram()
         self.technique = label(style="muted", wrap=True)
@@ -428,24 +506,40 @@ class ChordDetails(QWidget):
         details.addWidget(self.notes)
         details.addWidget(self.strum)
         details.addWidget(self.technique)
+        about_layout = QVBoxLayout() if show_difficulty else details
         self.about = None
         if show_about:
-            details.addSpacing(6)
+            if not show_difficulty:
+                details.addSpacing(6)
             heading_style = "chordAboutHeading" if show_voicing_about else "section"
             body_style = "chordAboutText" if show_voicing_about else "muted"
-            details.addWidget(label("About this chord", heading_style))
+            about_layout.addWidget(label("About this chord", heading_style))
             self.about = label(style=body_style, wrap=True)
-            details.addWidget(self.about)
+            about_layout.addWidget(self.about)
         self.voicing_about = None
         if show_voicing_about:
-            details.addSpacing(6)
-            details.addWidget(label("About this voicing", "chordAboutHeading"))
+            if not show_difficulty or show_about:
+                about_layout.addSpacing(6)
+            about_layout.addWidget(label("About this voicing", "chordAboutHeading"))
             self.voicing_about = label(style="chordAboutText", wrap=True)
-            details.addWidget(self.voicing_about)
+            about_layout.addWidget(self.voicing_about)
         details.addStretch()
-        layout = row(self.diagram, self.tab)
-        layout.addLayout(details, 1)
-        self.setLayout(layout)
+        self.notation_layout = row(self.diagram, self.tab)
+        self.notation_layout.addLayout(details, 1)
+        self.difficulty_panel = VoicingDifficulty() if show_difficulty else None
+        self.about_row = None
+        if self.difficulty_panel is not None:
+            about_layout.addStretch()
+            self.about_row = QHBoxLayout()
+            self.about_row.addLayout(about_layout, 1)
+            self.about_row.addWidget(self.difficulty_panel, 0, Qt.AlignmentFlag.AlignTop)
+            layout = QVBoxLayout()
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.addLayout(self.notation_layout)
+            layout.addLayout(self.about_row)
+            self.setLayout(layout)
+        else:
+            self.setLayout(self.notation_layout)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
 
     def set_ui_scale(self, scale: UIScale) -> None:
@@ -453,7 +547,29 @@ class ChordDetails(QWidget):
         font.setPointSizeF(10 * scale.font_factor)
         self.tab.setFont(font)
         self.layout().setSpacing(scale.pixels(9))
+        self.notation_layout.setSpacing(scale.pixels(9))
         self.diagram.set_ui_scale(scale)
+        if self.difficulty_panel is not None:
+            self.about_row.setSpacing(scale.pixels(18))
+            self.difficulty_panel.set_ui_scale(scale)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.difficulty_panel is not None and event.size().width() != event.oldSize().width():
+            self._fit_difficulty_details()
+
+    def event(self, event: QEvent) -> bool:
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and self.difficulty_panel is not None:
+            self._fit_difficulty_details()
+        return handled
+
+    def _fit_difficulty_details(self) -> None:
+        # Reserve the wrapped text height inside the library's scroll area.
+        layout = self.layout()
+        width = max(self.width(), layout.minimumSize().width())
+        height = max(layout.minimumSize().height(), layout.totalHeightForWidth(width))
+        self.setMinimumHeight(height)
 
     def show_shape(self, shape: Voicing, tuning: Tuning) -> None:
         self.diagram.voicing = shape
@@ -480,6 +596,8 @@ class ChordDetails(QWidget):
             self.about.setText(describe_chord(chord))
         if self.voicing_about is not None:
             self.voicing_about.setText(shape.about)
+        if self.difficulty_panel is not None:
+            self.difficulty_panel.show_shape(shape)
         self.tab.setText(
             "\n".join(
                 f"{tuning.string_name(stop.string, False):<2} {line[2:]}"
