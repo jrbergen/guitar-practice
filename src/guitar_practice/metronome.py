@@ -11,9 +11,11 @@ import wave
 from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtGui import QHideEvent, QMouseEvent
 from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
-from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QWidget
+from PySide6.QtWidgets import QFormLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
 
-from .widgets import Page, button, label, panel, row
+from .drum_audio import DrumPlayback
+from .drum_beats import DRUM_BEATS, DrumBeat
+from .widgets import Page, button, combo, label, panel, row
 
 TONES = (("Low", 440), ("Medium", 880), ("High", 1320))
 
@@ -97,6 +99,8 @@ class MetronomePage(Page):
     def __init__(self) -> None:
         super().__init__()
         self.click: Metronome | None = None
+        self.drums: DrumPlayback | None = None
+        self.playing = False
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.play_beat)
@@ -112,8 +116,6 @@ class MetronomePage(Page):
         tempo_heading.addWidget(self.tempo_value)
         layout.addLayout(tempo_heading)
         layout.addWidget(self.tempo)
-        self.tempo.valueChanged.connect(self.update_tempo)
-        self.update_tempo(self.tempo.value())
 
         self.tone_index = 1
         self.tone = button(self.tone_text())
@@ -126,11 +128,53 @@ class MetronomePage(Page):
         self.status = label(style="status", wrap=True)
         self.status.hide()
         layout.addWidget(self.status)
+
+        beats, beat_layout = panel()
+        self.content.addWidget(beats)
+        beat_layout.addWidget(label("Beat", "section"))
+        beat_form = QFormLayout()
+        beat_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.genre = combo(("Click only", *DRUM_BEATS))
+        self.beat = combo(())
+        self.beat.setPlaceholderText("Choose a genre")
+        beat_form.addRow("&Genre", self.genre)
+        beat_form.addRow("&Pattern", self.beat)
+        beat_layout.addLayout(beat_form)
+        self.genre.currentTextChanged.connect(self.update_genre)
+        self.beat.currentIndexChanged.connect(self.update_playback)
+        self.tempo.valueChanged.connect(self.update_tempo)
+        self.update_genre()
+        self.update_tempo(self.tempo.value())
         self.content.addStretch()
 
     def update_tempo(self, bpm: int) -> None:
         self.tempo_value.setText(f"{bpm} BPM")
         self.timer.setInterval(round(60_000 / bpm))
+        pattern = self.beat.currentData()
+        if self.playing and self.drums is not None and pattern is not None:
+            self.drums.play(pattern, bpm, delay_ms=150)
+
+    def update_genre(self, genre: str = "Click only") -> None:
+        patterns = DRUM_BEATS.get(genre, ())
+        self.beat.blockSignals(True)
+        self.beat.clear()
+        for pattern in patterns:
+            self.beat.addItem(f"{pattern.name} · {pattern.meter}", pattern)
+        self.beat.setCurrentIndex(0 if patterns else -1)
+        self.beat.blockSignals(False)
+        self.beat.setEnabled(bool(patterns))
+        self.tone.setEnabled(not patterns)
+        self.update_playback()
+
+    def update_playback(self) -> None:
+        if not self.playing:
+            return
+        pattern = self.beat.currentData()
+        if pattern is None:
+            self.start_click()
+        else:
+            self.start_drums(pattern)
+        self.update_audio_status()
 
     def tone_text(self) -> str:
         name, _ = TONES[self.tone_index]
@@ -141,38 +185,56 @@ class MetronomePage(Page):
         self.tone.setText(self.tone_text())
 
     def toggle_playback(self) -> None:
-        if self.timer.isActive():
+        if self.playing:
             self.stop()
         else:
-            self.start()
+            self.playing = True
+            self.playback_button.setText("Stop")
+            self.update_playback()
 
-    def start(self) -> None:
+    def start_click(self) -> None:
+        if self.drums is not None:
+            self.drums.stop()
         if self.click is None:
             self.click = Metronome(self, tuple(frequency for _, frequency in TONES))
             for sound in self.click.sounds:
                 sound.statusChanged.connect(self.update_audio_status)
         self.timer.start()
-        self.playback_button.setText("Stop")
-        self.update_audio_status()
         self.play_beat()
+
+    def start_drums(self, pattern: DrumBeat) -> None:
+        self.timer.stop()
+        if self.click is not None:
+            self.click.stop()
+        if self.drums is None:
+            self.drums = DrumPlayback(self)
+            self.drums.status_changed.connect(self.update_audio_status)
+        self.drums.play(pattern, self.tempo.value())
 
     def play_beat(self) -> None:
         if self.click is not None:
             self.click.play(self.tone_index)
 
     def update_audio_status(self) -> None:
-        message = self.click.status_message() if self.click and self.timer.isActive() else ""
+        message = ""
+        if self.playing:
+            audio = self.click if self.beat.currentData() is None else self.drums
+            if audio is not None:
+                message = audio.status_message()
         self.status.setText(message)
         self.status.setVisible(bool(message))
 
     def stop(self) -> None:
+        self.playing = False
         self.timer.stop()
         if self.click is not None:
             self.click.stop()
+        if self.drums is not None:
+            self.drums.stop()
         self.playback_button.setText("Start")
         self.update_audio_status()
 
     def hideEvent(self, event: QHideEvent) -> None:
-        if self.timer.isActive():
+        if self.playing:
             self.stop()
         super().hideEvent(event)

@@ -1,6 +1,7 @@
 import os
 from dataclasses import replace
 from time import monotonic
+from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -366,6 +367,32 @@ def test_metronome_slider_selects_exact_bpms_and_tone_button_cycles(application,
     for tone in ("High", "Low", "Medium"):
         page.tone.click()
         assert page.tone.text() == f"Tone · {tone}"
+
+
+def test_metronome_beat_controls_share_tempo_and_playback(window, monkeypatch):
+    widget, _ = window
+    drums = Mock()
+    drums.status_message.return_value = ""
+    monkeypatch.setattr("guitar_practice.metronome.DrumPlayback", lambda parent: drums)
+    next(button for button in widget.nav.buttons() if button.text() == "Metronome").click()
+    page = widget.stack.currentWidget()
+    assert not page.beat.isEnabled() and page.tone.isEnabled()
+
+    page.genre.setCurrentText("Prog metal")
+    assert page.beat.count() == 10 and not page.tone.isEnabled()
+    assert page.beat.currentText().endswith("7/8")
+    page.playback_button.click()
+    drums.play.assert_called_with(page.beat.currentData(), 120)
+    assert page.playback_button.text() == "Stop"
+
+    page.tempo.setValue(185)
+    drums.play.assert_called_with(page.beat.currentData(), 185, delay_ms=150)
+    page.beat.setCurrentIndex(page.beat.count() - 1)
+    assert page.beat.currentText().endswith("7/8 + 4/4")
+    drums.play.assert_called_with(page.beat.currentData(), 185)
+    widget.nav.button(0).click()
+    drums.stop.assert_called_once()
+    assert page.playback_button.text() == "Start"
 
 
 def test_note_practice_keeps_the_chosen_neck_view_across_cards(application, window):

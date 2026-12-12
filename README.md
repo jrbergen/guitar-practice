@@ -36,6 +36,8 @@ In **Scale explorer**, choose a scale and a starting string and fret, or click t
 
 In **Chord transitions**, **Start progression** opens a preview. Press **Start** when your guitar is ready. In **Note practice**, the full-neck toggle keeps the full neck visible across cards. A custom fret range follows you between cards and temporarily shifts when the current note falls outside it.
 
+In **Metronome**, choose a genre and pattern under **Beat**, set the tempo, and press **Start**. Each pattern shows its time signature, including patterns that alternate meters. BPM measures quarter notes in every meter. Tempo changes restart the drum groove from its first beat once the new loop is ready. Choose **Click only** to use the metronome tones.
+
 **A4 reference** controls the frequency of concert A. Changing to E♭ standard lowers each open string by a semitone and leaves the A4 reference at its selected frequency.
 
 ## Practice users
@@ -56,4 +58,6 @@ The **Fretboard explorer** supports click-to-inspect notes, pitch-class matches,
 - `geometry` owns reversible fretboard coordinates and photo calibration. `fretboard` uses QPainter vectors for the instrument and overlays. Qt pages in `practice`, `reference` and `progress` share that renderer.
 - The vector instrument follows the published 648 mm scale, 24 frets, 43–58 mm neck taper and sharktooth layout. The body and headstock are stylized. Exact fret spacing follows the 12-tone equal-tempered scale. [Ibanez GRG170DX specifications](https://www.ibanez.com/asia/products/detail/grg170dx_2y_05.html)
 
-PySide6 and Shiboken are available under LGPLv3/GPLv3 or a Qt commercial license. The project uses the installed Qt bindings and includes no bundled guitar photographs, fonts or third-party media. [Qt for Python licensing](https://doc.qt.io/qtforpython-6/licenses.html)
+PySide6 and Shiboken are available under LGPLv3/GPLv3 or a Qt commercial license. [Qt for Python licensing](https://doc.qt.io/qtforpython-6/licenses.html)
+
+The metronome uses edited **Virtuosity Drums** recordings by Versilian Studios and Karoryfer Samples, performed by Austin McMahon and released under CC0 1.0. [Source recordings and license](https://github.com/sfzinstruments/virtuosity_drums/tree/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc)
