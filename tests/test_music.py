@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from guitar_practice.chord_info import describe_chord
@@ -23,6 +25,7 @@ from guitar_practice.music import (
     parse_note,
     positions,
 )
+from guitar_practice.voicing_difficulty import voicing_difficulty
 
 
 def test_standard_fretboard_spans_six_strings_and_twenty_four_frets():
@@ -118,8 +121,36 @@ def test_alternative_shapes_are_transposed_or_rejected_if_they_do_not_fit():
 
 
 def test_validation_rejects_missing_tones_and_reused_fingers():
-    from dataclasses import replace
-
     c = grouped_chords(STANDARD)[Chord(0, "major")][0]
     assert not validate(replace(c, stops=(Stop(6, 0), *c.stops[1:])), STANDARD)
     assert not validate(replace(c, stops=c.stops[:2] + (Stop(4, 2, "3"),) + c.stops[3:]), STANDARD)
+
+
+def test_voicing_difficulty_distinguishes_stretch_and_finger_positions():
+    groups = grouped_chords(STANDARD)
+    d = groups[Chord(2, "major")][0]
+    c = groups[Chord(0, "major")][0]
+    assert voicing_difficulty(d) < voicing_difficulty(c)
+
+    a, tucked_index, *_ = groups[Chord(9, "major")]
+    assert a.played == tucked_index.played
+    assert voicing_difficulty(a) < voicing_difficulty(tucked_index)
+
+    compact_f = next(shape for shape in MOVABLE_SHAPES if shape.label == "Compact F shape")
+    assert voicing_difficulty(compact_f.build(STANDARD, 5)) < voicing_difficulty(
+        compact_f.build(STANDARD, 1)
+    )
+
+
+def test_voicing_difficulty_counts_barre_width_and_the_strings_it_holds():
+    drop_d = TUNINGS["Drop D"]
+    shape = next(shape for shape in MOVABLE_SHAPES if shape.label == "Drop-tuning power chord")
+    three_notes = shape.build(drop_d, 2)
+    wide_barre = replace(
+        three_notes, stops=three_notes.stops[:2] + (Stop(4, None),) + three_notes.stops[3:]
+    )
+    assert three_notes.barre is not None
+    short_barre = replace(wide_barre, barre=replace(three_notes.barre, high_string=5))
+
+    assert all(validate(voicing, drop_d) for voicing in (short_barre, wide_barre, three_notes))
+    assert voicing_difficulty(short_barre) < voicing_difficulty(wide_barre) < voicing_difficulty(three_notes)

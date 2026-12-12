@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QStyle, QStyleOptionSlider
+from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox, QStyle, QStyleOptionSlider
 
 from guitar_practice.app import MainWindow, load_preferences
 from guitar_practice.chords import Chord, grouped_chords
@@ -21,6 +21,7 @@ from guitar_practice.music import STANDARD, TUNINGS, Position
 from guitar_practice.scaling import UIScale
 from guitar_practice.store import STANDARD_PROFILE, Attempt, Store
 from guitar_practice.transitions import resolve
+from guitar_practice.voicing_difficulty import voicing_difficulty
 
 
 @pytest.fixture(scope="module")
@@ -197,6 +198,66 @@ def test_chord_library_notes_follow_alternate_fingerings(application, window):
     library.search.setText("no such chord")
     assert not library.details.voicing_about.isVisible()
     assert not library.alt_details.voicing_about.isVisible()
+
+
+def test_chord_library_sorts_by_default_voicing_and_preserves_selection(application, window):
+    widget, _ = window
+    widget.show_page(5)
+    library = widget.pages[5]
+
+    def symbols():
+        return [library.list.item(index).text() for index in range(library.list.count())]
+
+    def difficulty_order(descending=False):
+        alphabetical_chords = sorted(library.groups, key=lambda chord: chord.symbol)
+        ordered_chords = sorted(
+            alphabetical_chords,
+            key=lambda chord: voicing_difficulty(library.groups[chord][0]),
+            reverse=descending,
+        )
+        return [chord.symbol for chord in ordered_chords]
+
+    assert library.sort_button.menu() is None
+    sort_label = library.sort_button.parentWidget().findChild(QLabel)
+    assert sort_label.text() == "Sort by:"
+    assert sort_label.geometry().bottom() < library.sort_button.geometry().top()
+    assert library.sort_button.geometry().bottom() < library.list.geometry().top()
+    alphabetical = symbols()
+    assert library.sort_button.text() == "Alphabetical"
+    assert alphabetical == sorted(alphabetical)
+    library.list.setCurrentRow(alphabetical.index("G"))
+    assert library.primary.currentData() == library.groups[library.current][0]
+    library.primary.setCurrentIndex(1)
+    library.compare.setCurrentIndex(1)
+    primary = library.primary.currentData()
+    comparison = library.compare.currentData()
+
+    QTest.mouseClick(library.sort_button, Qt.MouseButton.LeftButton)
+    ordered = symbols()
+    assert library.sort_button.text() == "Difficulty (incr.)"
+    assert ordered == difficulty_order()
+    assert ordered.index("D") < ordered.index("C")
+    assert ordered.index("A") < ordered.index("G") < ordered.index("F") < ordered.index("Am9")
+    # B's alternate voicing scores below Cmaj9, but its default voicing scores above it.
+    by_symbol = {chord.symbol: shapes for chord, shapes in library.groups.items()}
+    assert min(map(voicing_difficulty, by_symbol["B"])) < voicing_difficulty(by_symbol["Cmaj9"][0])
+    assert ordered.index("Cmaj9") < ordered.index("B")
+
+    QTest.keyClick(library.sort_button, Qt.Key.Key_Space)
+    assert library.sort_button.text() == "Difficulty (decr.)"
+    assert symbols() == difficulty_order(descending=True)
+    assert library.list.currentItem().text() == "G"
+    assert library.primary.currentData() == primary
+    assert library.compare.currentData() == comparison
+
+    library.filter.setCurrentText("Major / minor barre")
+    assert symbols() == difficulty_order(descending=True)
+    assert library.primary.currentData() == library.groups[library.current][0]
+    library.search.setText("minor")
+    assert symbols() and all(symbol.endswith("m") for symbol in symbols())
+    QTest.mouseClick(library.sort_button, Qt.MouseButton.LeftButton)
+    assert library.sort_button.text() == "Alphabetical"
+    assert symbols() == sorted(symbols())
 
 
 def test_backspace_revisits_the_previous_recall_chord_without_rating_it_again(application, window):

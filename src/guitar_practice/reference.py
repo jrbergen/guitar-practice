@@ -11,16 +11,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 
 from .chords import CATEGORIES, Chord, Voicing, grouped_chords
 from .fretboard import CHORD_LEGEND, CYAN, ORANGE, FretboardView, Marker
 from .music import FLATS, INTERVALS, SCALES, SHARPS, Position, frequency, positions
+from .voicing_difficulty import voicing_difficulty
 from .widgets import (
     BoardOptions,
     ChordDetails,
     Page,
     Preferences,
+    button,
     check,
     combo,
     focus_shape,
@@ -195,6 +197,8 @@ def shape_label(shape: Voicing) -> str:
 
 
 class ChordLibrary(Page):
+    SORT_ORDERS = ("Alphabetical", "Difficulty (incr.)", "Difficulty (decr.)")
+
     def __init__(self) -> None:
         super().__init__()
         self.settings = Preferences()
@@ -208,11 +212,25 @@ class ChordLibrary(Page):
         self.content.addLayout(row(self.search, self.filter))
         split = QSplitter()
         split.setChildrenCollapsible(False)
+        chord_picker = QWidget()
+        picker_layout = QVBoxLayout(chord_picker)
+        picker_layout.setContentsMargins(0, 0, 0, 0)
+        self.sort_index = 0
+        self.sort_button = button(self.SORT_ORDERS[self.sort_index])
+        self.sort_button.setAccessibleName(f"Sort by: {self.sort_button.text()}")
+        self.sort_button.setToolTip(
+            "Click to cycle sort modes. Difficulty estimates the fretting effort "
+            "of each chord’s first voicing."
+        )
+        self.sort_button.clicked.connect(self.cycle_sort_order)
+        picker_layout.addWidget(label("Sort by:"))
+        picker_layout.addWidget(self.sort_button)
         self.list = QListWidget()
         self.list.setAccessibleName("Chords")
         self.list.setMinimumWidth(112)
         self.list.setMinimumHeight(285)
-        split.addWidget(self.list)
+        picker_layout.addWidget(self.list)
+        split.addWidget(chord_picker)
         details = QWidget()
         layout = QVBoxLayout(details)
         layout.setContentsMargins(8, 0, 0, 0)
@@ -259,29 +277,46 @@ class ChordLibrary(Page):
         self.refresh()
 
     def refresh(self) -> None:
-        active = self.current
         filter_name = self.filter.currentText()
         self.groups = grouped_chords(
             self.settings.tuning, CATEGORIES if filter_name == "All categories" else (filter_name,)
         )
+        self.update_chord_list()
+        self.select_chord(self.list.currentItem())
+
+    def cycle_sort_order(self) -> None:
+        self.sort_index = (self.sort_index + 1) % len(self.SORT_ORDERS)
+        order = self.SORT_ORDERS[self.sort_index]
+        self.sort_button.setText(order)
+        self.sort_button.setAccessibleName(f"Sort by: {order}")
+        self.update_chord_list()
+        self.list.scrollToTop()
+
+    def update_chord_list(self) -> None:
         search = self.search.text().lower().replace("#", "♯").split()
-        self.list.clear()
-        index = 0
-        for chord in sorted(self.groups, key=lambda chord: chord.symbol):
-            aliases = (SHARPS[chord.root], FLATS[chord.root].replace("♭", "b"), FLATS[chord.root])
-            symbols = " ".join(
-                chord.symbol.replace(chord.root_name, spelling, 1) for spelling in aliases
+        chords = sorted(self.groups, key=lambda chord: chord.symbol)
+        order = self.SORT_ORDERS[self.sort_index]
+        if order != "Alphabetical":
+            chords.sort(
+                key=lambda chord: voicing_difficulty(self.groups[chord][0]),
+                reverse=order == "Difficulty (decr.)",
             )
-            searchable = f"{chord.symbol} {chord.title} {chord.quality} {symbols}".lower()
-            if all(word in searchable for word in search):
-                item = QListWidgetItem(chord.symbol)
-                item.setData(Qt.ItemDataRole.UserRole, chord)
-                self.list.addItem(item)
-                if chord == active:
-                    index = self.list.count() - 1
-        self.list.setCurrentRow(index)
-        if not self.list.count():
-            self.select_chord(None)
+        with QSignalBlocker(self.list):
+            self.list.clear()
+            index = 0
+            for chord in chords:
+                aliases = (SHARPS[chord.root], FLATS[chord.root].replace("♭", "b"), FLATS[chord.root])
+                symbols = " ".join(
+                    chord.symbol.replace(chord.root_name, spelling, 1) for spelling in aliases
+                )
+                searchable = f"{chord.symbol} {chord.title} {chord.quality} {symbols}".lower()
+                if all(word in searchable for word in search):
+                    item = QListWidgetItem(chord.symbol)
+                    item.setData(Qt.ItemDataRole.UserRole, chord)
+                    self.list.addItem(item)
+                    if chord == self.current:
+                        index = self.list.count() - 1
+            self.list.setCurrentRow(index)
 
     def select_chord(
         self, item: QListWidgetItem | None, previous: QListWidgetItem | None = None
