@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from .fretboard import Fretboard, Photo, choose_photo
+from .metronome import MetronomePage
 from .music import STANDARD, TUNINGS, Tuning
 from .practice import ChordPractice, NotePractice
 from .profiles import ProfilePicker, ProfileSettings, StartupProfileDialog
@@ -243,9 +244,14 @@ PAGES = (
     ("Settings", "Tune the instrument and set up your view."),
     ("Scale practice", "Recall scales from different starting frets and check the diagrams."),
     ("Scale explorer", "See the full pattern as you change the scale or click a starting fret."),
+    ("Metronome", ""),
 )
 # Keep page IDs and their keyboard shortcuts stable while grouping related pages in the menus.
-NAVIGATION_ORDER = (0, 1, 2, 3, 8, 4, 9, 5, 6, 7)
+NAVIGATION_ORDER = (0, 1, 2, 3, 8, 10, 4, 9, 5, 6, 7)
+PAGE_SHORTCUTS = (
+    "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6",
+    "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0", "Ctrl+M",
+)
 
 
 class MainWindow(QMainWindow):
@@ -280,7 +286,7 @@ class MainWindow(QMainWindow):
         self.nav.setExclusive(True)
         for i in NAVIGATION_ORDER:
             name, _ = PAGES[i]
-            key = f"Ctrl+{(i + 1) % 10}"
+            key = PAGE_SHORTCUTS[i]
             item = button(name)
             item.setObjectName("nav")
             item.setCheckable(True)
@@ -341,6 +347,7 @@ class MainWindow(QMainWindow):
             ),
             scales,
             ScaleExplorer(),
+            MetronomePage(),
         )
         for page in self.pages:
             self.stack.addWidget(page)
@@ -371,6 +378,7 @@ class MainWindow(QMainWindow):
         self.page_picker.setCurrentIndex(self.page_picker.findData(index))
         self.heading.setText(PAGES[index][0])
         self.intro.setText(PAGES[index][1])
+        self.intro.setVisible(bool(self.intro.text()))
         self.stack.setCurrentIndex(index)
         self.pages[index].refresh()
 

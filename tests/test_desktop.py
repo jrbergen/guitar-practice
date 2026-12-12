@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QStyle, QStyleOptionSlider
 
 from guitar_practice.app import MainWindow, load_preferences
 from guitar_practice.chords import Chord, grouped_chords
@@ -322,6 +322,50 @@ def test_progression_timing_and_transition_tracking(application, window, monkeyp
     assert len(rows) == 1
     assert rows[0]["label"] == "E → A" and rows[0]["accuracy"] == 0
     assert sum(store.daily_time().values()) == pytest.approx(1.5)
+
+
+def test_metronome_slider_selects_exact_bpms_and_tone_button_cycles(application, window):
+    widget, _ = window
+    widget.resize(780, 600)
+    next(button for button in widget.nav.buttons() if button.text() == "Metronome").click()
+    page = widget.stack.currentWidget()
+    slider = page.tempo
+
+    for scale in (UIScale(), UIScale(200, 150)):
+        widget.save_scale(scale)
+        application.processEvents()
+        assert page.horizontalScrollBar().maximum() == 0
+        assert (slider.minimum(), slider.maximum(), slider.singleStep()) == (10, 300, 1)
+        for bpm in range(10, 301):
+            slider.setValue(bpm)
+            option = QStyleOptionSlider()
+            slider.initStyleOption(option)
+            handle = slider.style().subControlRect(
+                QStyle.CC_Slider, option, QStyle.SC_SliderHandle, slider
+            )
+            slider.setValue(300 if bpm < 155 else 10)
+            QTest.mouseClick(slider, Qt.MouseButton.LeftButton, pos=handle.center())
+            assert slider.value() == bpm
+        assert page.tempo_value.text() == "300 BPM"
+        assert page.timer.interval() == 200
+
+    QTest.keyClick(slider, Qt.Key.Key_Left)
+    assert slider.value() == 299
+    option = QStyleOptionSlider()
+    slider.initStyleOption(option)
+    handle = slider.style().subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, slider)
+    left = handle.center()
+    left.setX(0)
+    QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=handle.center())
+    QTest.mouseMove(slider, left)
+    QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=left)
+    assert page.tempo_value.text() == "10 BPM"
+    assert page.timer.interval() == 6000
+
+    assert page.tone.text() == "Tone · Medium"
+    for tone in ("High", "Low", "Medium"):
+        page.tone.click()
+        assert page.tone.text() == f"Tone · {tone}"
 
 
 def test_note_practice_keeps_the_chosen_neck_view_across_cards(application, window):

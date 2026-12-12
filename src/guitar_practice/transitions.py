@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import sin, tau
 import re
-from struct import pack
-from tempfile import TemporaryDirectory
 from time import monotonic
-import wave
-from pathlib import Path
 
-from PySide6.QtCore import QTimer, Qt, QUrl
-from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QFormLayout, QLineEdit, QVBoxLayout, QWidget
 
 from .chords import Chord, Voicing, grouped_chords
 from .fretboard import CHORD_LEGEND, FretboardView
 from .music import FLATS, SHARPS
 from .learning import Rating
+from .metronome import Metronome
 from .practice import RATINGS, RATING_HINTS, shortcut
 from .store import Attempt, Store
 from .widgets import (
@@ -56,44 +51,6 @@ class Pair:
     @property
     def label(self) -> str:
         return f"{self.before.chord.symbol} → {self.after.chord.symbol}"
-
-
-class Metronome:
-    def __init__(self, parent: QWidget) -> None:
-        self.directory = TemporaryDirectory(prefix="guitar-click-")
-        self.sounds: list[QSoundEffect] = []
-        for i, hz in enumerate((880, 1320)):
-            file = Path(self.directory.name) / f"beat-{i}.wav"
-            rate = 48000
-            samples = round(rate * 0.11)
-            frames = b"".join(
-                pack("<h", int(21000 * sin(tau * hz * t / rate) * (1 - t / samples) ** 2))
-                for t in range(samples)
-            )
-            with wave.open(str(file), "wb") as audio:
-                audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-                audio.writeframes(frames)
-            sound = QSoundEffect(parent)
-            sound.setSource(QUrl.fromLocalFile(str(file)))
-            sound.setVolume(0.65)
-            self.sounds.append(sound)
-
-    def play(self, accent: bool) -> None:
-        self.sounds[int(accent)].play()
-
-    def stop(self) -> None:
-        for sound in self.sounds:
-            sound.stop()
-
-    def status_message(self) -> str:
-        if QMediaDevices.defaultAudioOutput().isNull():
-            return "The metronome has no audio output device."
-        states = {sound.status() for sound in self.sounds}
-        if QSoundEffect.Status.Error in states:
-            return "The metronome couldn't load its sounds."
-        if QSoundEffect.Status.Loading in states:
-            return "Loading the metronome…"
-        return ""
 
 
 def normalized(symbol: str) -> str:
